@@ -8,7 +8,7 @@ The download itself is never modified. Steps that are already done are skipped.
 Usage:
   ./image-creator.py              build every image
   ./image-creator.py debian-13    build only the images named
-  ./image-creator.py --list       print {key: custom filename} as JSON (used by spawn.yml)
+  ./image-creator.py --list       print {key: custom filename} as JSON (used by spawn.yml and upload-images.yml)
 """
 
 import argparse

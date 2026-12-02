@@ -13,7 +13,8 @@ Two images are supported, picked with `proxmox_image` in each host's inventory f
 How it works:
 
 - `./image-creator.py` downloads each pinned image into [images/](../images/), verifies it against the official checksums, and saves a compressed copy with `qemu-guest-agent` installed as `images/<download>-custom.qcow2`. The custom images have never been booted, so they have no machine-id, SSH host keys or apt cache.
-- spawn.yml uploads each host's custom image to `proxmox_import_storage` on its node, as `import` content. This is skipped when a file with that name is already there, so each image is uploaded once per node.
+- upload-images.yml uploads each host's custom image to `proxmox_import_storage` on its node, as `import` content, logging in with your Proxmox username and password. It skips an image when a file with that name is already there, so each image is uploaded once per node.
+- spawn.yml never uploads images. Before creating anything, it checks each host's image is on its node, and stops that host with a message to run upload-images.yml if it isn't.
 - Each VM's root disk is imported from that image when the VM is created, then grown to `proxmox_root_disk_size` before its first boot. The image grows its own root partition and filesystem to fit.
 - Proxmox's cloud-init drive adds your SSH key (`ssh_key_file_public`) to root, sets the hostname and gets an IP over DHCP.
 - The playbook finds each VM's IP address and SSH host key through the guest agent, using the `agent/network-get-interfaces` and `agent/file-read` API calls.
@@ -23,14 +24,16 @@ How it works:
 
 1) Enable the 'Import' content type on the storage you'll use for `proxmox_import_storage`: Datacenter > Storage > Edit > Content. It needs to be a file-based storage (e.g. Directory, NFS), present on each node you spawn VMs on.
 
-2) Check your API token has these privileges. A root@pam token without privilege separation already has them.
+2) Check your API token has these privileges. The `agent@pve` token from [proxmox_api_token.md](proxmox_api_token.md) has exactly these, with the VM privileges limited to its pool:
 
 | Where | Privileges |
 |---|---|
-| Import storage | `Datastore.AllocateTemplate`, `Datastore.Audit` |
+| Import storage | `Datastore.Audit` |
 | VM storage | `Datastore.AllocateSpace` |
-| VMs | `VM.Allocate`, `VM.Config.*`, `VM.PowerMgmt`, `VM.GuestAgent.Audit`, `VM.GuestAgent.FileRead` |
+| VMs | `VM.Allocate`, `VM.Audit`, `VM.PowerMgmt`, `VM.Config.Options`, `VM.Config.HWType`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.Config.Network`, `VM.Config.Cloudinit`, `VM.GuestAgent.Audit`, `VM.GuestAgent.FileRead` |
 | Bridge | `SDN.Use` |
+
+Uploading a new image also needs `Datastore.AllocateTemplate` on the import storage. The `agent@pve` token leaves it out, so new images are uploaded with upload-images.yml, which logs in as you, see [Uploading the Images](#uploading-the-images).
 
 
 ## Building the Images
@@ -56,13 +59,34 @@ Each build takes a few minutes and needs internet access, as `qemu-guest-agent` 
 If `/dev/kvm` isn't accessible the build still works, just slower. Add yourself to the `kvm` group to fix it: `sudo usermod -aG kvm $USER`
 
 
+## Uploading the Images
+
+Upload each new image to your Proxmox nodes before spawn.yml uses it. spawn.yml never uploads images, so uploads stay with a human: upload-images.yml asks for your own Proxmox username and password and logs in with those:
+```
+ansible-playbook -v -i inventories/demo/hosts upload-images.yml
+```
+
+It uploads each host's image to that host's node, and skips images the node already has. At the end it prints each host's image, and whether it was just uploaded or was already there. Add `--limit` to only cover some hosts, e.g. the ones you're about to spawn. Hosts without `spawn_on_proxmox: true` are skipped.
+
+- Your login needs `Datastore.AllocateTemplate` and `Datastore.Audit` on the import storage. `root@pam` already has them. Any other user needs an ACL on the storage. A PAM user logs in with its Linux password on the node at `proxmox_host`, so it needs a Linux account with a password there, and has to be added to Proxmox as well:
+```
+sudo /usr/sbin/pveum user add <name>@pam
+sudo /usr/sbin/pveum role add ImageUploader --privs "Datastore.AllocateTemplate,Datastore.Audit"
+sudo /usr/sbin/pveum acl modify /storage/Storage_ID --users <name>@pam --roles ImageUploader
+```
+
+- Logins with two-factor authentication don't work. A security key (WebAuthn) can't be used through the API, and the playbook doesn't ask for a TOTP code.
+
+- Like spawn.yml, it doesn't check the Proxmox server's certificate (`validate_certs: no`), so only run it from a network you trust.
+
+
 ## Updating an Image
 
 The image pins are in the `IMAGES` dictionary at the top of [image-creator.py](../image-creator.py). To move to a newer upstream build:
 
 1) Change the `url` and `build_id` of that image to the new dated build folder, then run `./image-creator.py`.
 
-2) The next spawn.yml run uploads the new image to each node. Existing VMs aren't changed.
+2) Upload the new image to each node with upload-images.yml, see [Uploading the Images](#uploading-the-images). Existing VMs aren't changed.
 
 3) Delete the old custom image from `images/` and from each node's import storage (in the Proxmox UI: the storage > Import).
 

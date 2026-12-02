@@ -7,7 +7,8 @@ cloudflare_api_tokens:
   testing.org: "<< Cloudflare API Token for testing.org >>"
   bestozvapes.com: "<< Cloudflare API Token for bestozvapes.com >>"
 
-# Proxmox API User/Token (optional)
-proxmox_user: "root@pam"
-proxmox_token_id: "Token_ID"
+# Proxmox API User/Token (optional), see docs/proxmox_api_token.md
+proxmox_user: "agent@pve"
+proxmox_token_id: "ansible"
 proxmox_token_secret: "<< Token Secret >>"
+proxmox_pool: "service"

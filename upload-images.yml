@@ -1,0 +1,70 @@
+---
+
+# Uploads are human-only. The agent@pve token can't upload images (no Datastore.AllocateTemplate),
+# so this logs in with your own Proxmox username and password instead. See docs/proxmox_cloud_images.md
+- name: Upload the custom cloud images to each hosts Proxmox node, logging in with your Proxmox username and password
+  hosts: testing_servers
+  gather_facts: false
+
+  vars_prompt:
+    - name: proxmox_login_user
+      prompt: Proxmox username with its realm, e.g. root@pam
+      default: root@pam
+      private: false
+
+    - name: proxmox_login_password
+      prompt: Proxmox password
+      private: true
+      unsafe: true  # send it exactly as typed, a password with {{ or {% in it would otherwise be templated
+
+  # No api_token_id or api_token_secret, so the agent token in group_vars/all isn't used
+  module_defaults:
+    group/community.proxmox.proxmox:
+      api_user: "{{ proxmox_login_user }}"
+      api_password: "{{ proxmox_login_password }}"
+      validate_certs: false
+
+  tasks:
+    # Without the realm Proxmox answers with the same 401 as a wrong password
+    - name: Check the Proxmox username includes its realm
+      assert:
+        that:
+          - "'@' in proxmox_login_user"
+        fail_msg: "Add the realm to the Proxmox username, e.g. pcadmin@pam or pcadmin@pve, as picked in the Proxmox login screen's Realm list"
+      run_once: true
+
+    # Hosts without spawn_on_proxmox (e.g. ones with no host_vars yet) are skipped, not failed
+    - name: Collect the custom image filenames from image-creator.py
+      set_fact:
+        proxmox_image_files: "{{ lookup('pipe', playbook_dir ~ '/image-creator.py --list') | from_json }}"
+      when: spawn_on_proxmox | default(false) | bool
+
+    - name: Check each hosts proxmox_image has been built
+      assert:
+        that:
+          - proxmox_image in proxmox_image_files
+          - ( playbook_dir ~ '/images/' ~ proxmox_image_files[proxmox_image] ) is file
+        fail_msg: "proxmox_image must be one of {{ proxmox_image_files.keys() | join(', ') }}, and its image must be built, run ./image-creator.py"
+      when: spawn_on_proxmox | default(false) | bool
+
+    # Skipped when a file with that name is already on the storage, the name carries the upstream build ID.
+    # Everything comes from hostvars[item], as the host running it may not be a Proxmox host.
+    - name: Upload each hosts custom image to its Proxmox nodes import storage (sequentially)
+      delegate_to: localhost
+      community.proxmox.proxmox_template:
+        api_host: "{{ hostvars[item].proxmox_host }}"
+        node: "{{ hostvars[item].proxmox_node }}"
+        storage: "{{ hostvars[item].proxmox_import_storage }}"
+        content_type: import
+        src: "{{ playbook_dir }}/images/{{ hostvars[item].proxmox_image_files[hostvars[item].proxmox_image] }}"
+        timeout: 900
+      when: hostvars[item].spawn_on_proxmox | default(false) | bool
+      loop: "{{ ansible_play_hosts }}"
+      run_once: true
+      register: image_uploads
+
+    # A host sharing a node and image with an earlier host finds it already there
+    - name: Show which image each host uses and whether it was just uploaded
+      debug:
+        msg: "{{ proxmox_image_files[proxmox_image] }} {{ 'uploaded to' if ( image_uploads.results | selectattr('item', '==', inventory_hostname) | first ).changed else 'was already on' }} {{ proxmox_import_storage }} on {{ proxmox_node }}"
+      when: spawn_on_proxmox | default(false) | bool
