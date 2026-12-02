@@ -1,0 +1,28 @@
+---
+
+# Not run_once: in ansible-core 2.21 a run_once set_fact or debug before setup-server gathers facts
+# makes every host share one ansible_facts, so they all get the facts of the last host gathered
+- name: Collect the custom image filenames from image-creator.py
+  set_fact:
+    proxmox_image_files: "{{ lookup('pipe', playbook_dir ~ '/image-creator.py --list') | from_json }}"
+
+- name: Check each hosts proxmox_image has been built
+  assert:
+    that:
+      - proxmox_image in proxmox_image_files
+      - ( playbook_dir ~ '/images/' ~ proxmox_image_files[proxmox_image] ) is file
+    fail_msg: "proxmox_image must be one of {{ proxmox_image_files.keys() | join(', ') }}, and its image must be built, run ./image-creator.py"
+
+# Skipped when a file with that name is already on the storage, the name carries the upstream build ID
+- name: Upload each hosts custom image to its Proxmox nodes import storage (sequentially)
+  delegate_to: localhost
+  community.proxmox.proxmox_template:
+    api_host: "{{ hostvars[item].proxmox_host }}"
+    node: "{{ hostvars[item].proxmox_node }}"
+    storage: "{{ hostvars[item].proxmox_import_storage }}"
+    content_type: import
+    src: "{{ playbook_dir }}/images/{{ proxmox_image_files[hostvars[item].proxmox_image] }}"
+    timeout: 900
+  when: hostvars[item].spawn_on_proxmox | bool
+  loop: "{{ ansible_play_hosts }}"
+  run_once: true

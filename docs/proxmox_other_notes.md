@@ -4,28 +4,22 @@
 ## Common Issues
 
 
-### "VM with name = X not exist in cluster"
-
-```
-TASK [spawn-server : Create a full clone of the template for each host (sequentially)] **********************************************************************************************************************************************************
-failed: [haproxy01.michael5collins.com -> localhost] (item=haproxy01.michael5collins.com) => {"ansible_loop_var": "item", "changed": false, "item": "haproxy01.michael5collins.com", "msg": "VM with name = ubuntu22-template-10g-4 does not exist in cluster"}
-```
-
-You either:
-
-- Need to upgrade your Proxmox API token.
-or
-- Need to re-add the storage pool in Datacentre > Storage.
-
-
 ### "QEMU guest agent is not running"
 
 ```
-TASK [spawn-server : Probe proxmox host for VMs network details for up to 180 seconds] **********************************************************************************************************************************************************
-FAILED - RETRYING: [haproxy01.michael5collins.com -> jigglypuff]: Probe proxmox host for VMs network details for up to 180 seconds (3 retries left).
-FAILED - RETRYING: [haproxy01.michael5collins.com -> jigglypuff]: Probe proxmox host for VMs network details for up to 180 seconds (2 retries left).
-FAILED - RETRYING: [haproxy01.michael5collins.com -> jigglypuff]: Probe proxmox host for VMs network details for up to 180 seconds (1 retries left).
-failed: [haproxy01.michael5collins.com -> jigglypuff] (item=haproxy01.michael5collins.com) => {"ansible_loop_var": "item", "attempts": 3, "changed": true, "cmd": ["qm", "guest", "cmd", "115", "network-get-interfaces"], "delta": "0:00:03.595935", "end": "2024-09-21 13:54:30.398825", "item": "haproxy01.michael5collins.com", "msg": "non-zero return code", "rc": 255, "start": "2024-09-21 13:54:26.802890", "stderr": "QEMU guest agent is not running", "stderr_lines": ["QEMU guest agent is not running"], "stdout": "", "stdout_lines": []}
+TASK [spawn-server : Probe the QEMU guest agent API for each VMs network details for up to 180 seconds] ***
+FAILED - RETRYING: [haproxy-01.michael5collins.com -> localhost]: spawn-server : Probe the QEMU guest agent API for each VMs network details for up to 180 seconds (1 retries left).
+failed: [haproxy-01.michael5collins.com -> localhost] (item=haproxy-01.michael5collins.com) => {... "msg": "Status code was 500 and not [200]: HTTP Error 500: QEMU guest agent is not running", "status": 500 ...}
 ```
 
-You might need to reset the hosts, sometimes guest agent doesn't come up properly on the first boot.
+The API returns this error until `qemu-guest-agent` has started in the VM, so the first retry or two are normal. If it never succeeds, check the VM was created from a custom image built by `./image-creator.py` (the official images don't include the agent), and that it booted (look at the VM's console in the Proxmox UI). Resetting the VM can help if the agent didn't start on the first boot.
+
+
+### "storage 'X' does not support 'import' content"
+
+Enable the `import` content type on the storage set in `proxmox_import_storage`: Datacenter > Storage > Edit > Content.
+
+
+### 401 errors from the Proxmox API
+
+The API token has probably expired, regenerate it and update `proxmox_token_secret` in `group_vars/all`.

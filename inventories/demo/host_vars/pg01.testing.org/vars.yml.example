@@ -24,9 +24,8 @@
 # Ubuntu	22.04 (LTS) x64	ubuntu-22-04-x64
 
 # Proxmox Provisioning Modes (spawn_on_proxmox):
-# 'clone' = Full clone of proxmox_template
-# 'iso'   = Fresh Debian install from proxmox_iso, see docs/proxmox_iso_installs.md
-# false   = Don't spawn on Proxmox
+# true  = Create a VM from proxmox_image (debian-13 or ubuntu-26.04), see docs/proxmox_cloud_images.md
+# false = Don't spawn on Proxmox
 
 # Server Settings
 server_url: pg01.testing.org
@@ -35,16 +34,16 @@ enable_swap: true
 swap_size: "2G"
 ssh_key_file_public: ~/.ssh/somekey_ed25519.pub
 ssh_key_file_private: ~/.ssh/somekey_ed25519
+ssh_allow_password_login: false  # true allows SSH logins with a password
 nameserver_primary: "1.1.1.1"
 nameserver_fallback: "1.0.0.1"
 
 # Proxmox Settings
-spawn_on_proxmox: 'clone'
+spawn_on_proxmox: true
 proxmox_host: "10.1.1.50"
 proxmox_node: "proxmox-host"
-proxmox_template: "Template Name"
-proxmox_template_host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDgDGy5XTgAUAD5wyyXatjxca8AO+dM/MJrTUolU5du1 root@template"
-proxmox_template_machine_id: "f8aa2f1ac1e74b1e9a721ace372b1be8"
+proxmox_image: "debian-13"
+proxmox_import_storage: "Storage Name"
 proxmox_root_disk_size: 32
 proxmox_storage: "Storage Name"
 #proxmox_kvm_cores: 32
@@ -74,7 +73,6 @@ static_ipv4_with_mask: "10.1.1.21/16"
 
 # Cloudflare Settings
 cloudflare_dns: true
-cloudflare_email: you@example.com
 cloudflare_zone_name: testing.org
 
 # UFW Settings

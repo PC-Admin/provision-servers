@@ -1,7 +1,7 @@
 
 # Ansible Provision Servers
 
-This playbook configures 1 to N servers using either DigitalOcean or Proxmox (cloned from a template or installed from an ISO image), it can also adds/remove the DNS records for each server automatically using CloudFlare.
+This playbook configures 1 to N servers using either DigitalOcean or Proxmox (created from official cloud images), it can also adds/remove the DNS records for each server automatically using CloudFlare.
 
 It also automatically adds new hosts to your known_hosts to allow for an immediate SSH connection, so you can start working sooner!
 
@@ -31,21 +31,16 @@ source .venv/bin/activate
 ```
 
 
-## Prepare Proxmox Templates
+## Prepare Proxmox Cloud Images
 
-For creating Proxmox templates to use with this playbook, see [docs/create_proxmox_templates.md](docs/create_proxmox_templates.md).
-
-
-## Prepare Proxmox ISO Installs
-
-Proxmox VMs can also be installed fresh from a Debian ISO image instead of being cloned from a template, see [docs/proxmox_iso_installs.md](docs/proxmox_iso_installs.md).
+Proxmox VMs are created from official Debian 13 or Ubuntu 26.04 cloud images, using only the Proxmox API (no SSH to the Proxmox hosts). Build the images with `./image-creator.py` and see [docs/proxmox_cloud_images.md](docs/proxmox_cloud_images.md) for the one-time Proxmox setup.
 
 
 ## Setup Servers
 
 1) Configure the [inventories/](inventories/) files for all the desired inventories and hosts appropriately.
 
-2) Configure the DigitalOcean and CloudFlare API keys in [group_vars/all](group_vars/all).
+2) Configure the DigitalOcean, Proxmox and CloudFlare API tokens in [group_vars/all](group_vars/all). CloudFlare needs a separate token for each zone, see [docs/cloudflare_dns.md](docs/cloudflare_dns.md).
 ```
 cp -n group_vars/all.example group_vars/all
 nano group_vars/all

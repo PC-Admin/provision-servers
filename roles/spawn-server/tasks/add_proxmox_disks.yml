@@ -15,5 +15,5 @@
     state: present
   with_items: "{{ proxmox_extra_disks }}"
   when: 
-    - spawn_on_proxmox in ['clone', 'iso']
+    - spawn_on_proxmox | bool
     - proxmox_extra_disks is defined

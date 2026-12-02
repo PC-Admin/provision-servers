@@ -8,24 +8,14 @@
   when: ( enable_swap | bool )
   register: swapfile_result
 
-- name: Create swapfile with the right permissions
+- name: Create the swapfile
   delegate_to: "{{ server_ipv4_final }}"
   become: true
   command: 'fallocate -l {{ swap_size }} /swapfile'
-  when: ( enable_swap | bool )
-  register: swapfile_new
   args:
     creates: /swapfile
-
-- name: Set correct permissions on swapfile
-  delegate_to: "{{ server_ipv4_final }}"
-  become: true
-  file:
-    path: '/swapfile'
-    owner: root
-    group: root
-    mode: '0600'
-  when: ( enable_swap | bool ) and ( swapfile_result.stat.exists )
+  when: ( enable_swap | bool )
+  register: swapfile_new
 
 - name: Check if swap is enabled
   delegate_to: "{{ server_ipv4_final }}"
@@ -39,6 +29,16 @@
   become: true
   command: 'mkswap /swapfile'
   when: ( enable_swap | bool ) and ( not swapfile_result.stat.exists ) and ( '/swapfile' not in swapfile_check.stdout )
+
+- name: Set correct permissions on swapfile
+  delegate_to: "{{ server_ipv4_final }}"
+  become: true
+  file:
+    path: '/swapfile'
+    owner: root
+    group: root
+    mode: '0600'
+  when: ( enable_swap | bool )
 
 - name: Enable swapfile
   delegate_to: "{{ server_ipv4_final }}"

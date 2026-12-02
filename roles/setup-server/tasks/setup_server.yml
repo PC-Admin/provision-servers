@@ -6,17 +6,24 @@
   ansible.builtin.command: |
     hostnamectl set-hostname {{ server_url.split('.')[0] }}
 
-- name: Get current machine-id
-  delegate_to: "{{ server_ipv4_final }}"
-  command: cat /etc/machine-id
-  register: current_machine_id
-  changed_when: false  # This ensures that Ansible doesn't report this task as having made changes
-
-- name: Generate a new machine-id if it matches the template's machine-id
+# sshd uses the first value it reads, the 00- prefix puts this file before any others (e.g. 50-cloud-init.conf)
+- name: Allow or disallow SSH password logins (ssh_allow_password_login)
   delegate_to: "{{ server_ipv4_final }}"
   become: true
-  shell: echo $(cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 32 | head -n 1) > /etc/machine-id
-  when: ( spawn_on_proxmox == 'clone' ) and ( current_machine_id.stdout == proxmox_template_machine_id )
+  copy:
+    content: |
+      PasswordAuthentication {{ 'yes' if ssh_allow_password_login | bool else 'no' }}
+    dest: /etc/ssh/sshd_config.d/00-provision-servers.conf
+    mode: '0644'
+  register: sshd_config
+
+- name: Reload SSH to apply the new config
+  delegate_to: "{{ server_ipv4_final }}"
+  become: true
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  when: sshd_config.changed
 
 - name: Install systemd-resolved on Debian 12/13 hosts
   delegate_to: "{{ server_ipv4_final }}"
@@ -38,7 +45,7 @@
     regexp: '^#?DNS=.*$'
     replace: 'DNS={{ nameserver_primary | default("1.1.1.1") }}'
     backup: yes
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'bookworm', 'trixie'] ) and ( nameserver_primary is defined )
+  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] ) and ( nameserver_primary is defined )
 
 - name: Configure DNS, set fallback nameserver if defined (using /etc/resolved.conf)
   delegate_to: "{{ server_ipv4_final }}"
@@ -48,7 +55,7 @@
     regexp: '^#?FallbackDNS=.*$'
     replace: 'FallbackDNS={{ nameserver_fallback | default("1.0.0.1") }}'
     backup: yes
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'bookworm', 'trixie'] ) and ( nameserver_fallback is defined )
+  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] ) and ( nameserver_fallback is defined )
 
 - name: Configure DNS, restart the systemd-resolved service
   delegate_to: "{{ server_ipv4_final }}"
@@ -56,7 +63,7 @@
   ansible.builtin.systemd:
     state: restarted
     name: systemd-resolved.service
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'bookworm', 'trixie'] )
+  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] )
   ignore_errors: true
 
 - name: Update repositories
@@ -120,7 +127,7 @@
     - 'o=Debian Backports,[an]=\$\{distro_codename}-backports,l=Debian Backports'
   when: ansible_facts['distribution_release'] in ['bookworm', 'trixie']
 
-- name: Configure unattended-upgrades on Ubuntu 22.04
+- name: Configure unattended-upgrades on Ubuntu
   delegate_to: "{{ server_ipv4_final }}"
   become: true
   copy:
@@ -128,12 +135,12 @@
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
     dest: /etc/apt/apt.conf.d/20auto-upgrades
-  when: ( ansible_facts['distribution_release'] == 'jammy' )
+  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute'] )
 
-- name: Enable unattended-upgrades on Ubuntu 22.04
+- name: Enable unattended-upgrades on Ubuntu
   delegate_to: "{{ server_ipv4_final }}"
   become: true
   template:
     src: ./roles/setup-server/templates/50-unattended-upgrades.j2
     dest: /etc/apt/apt.conf.d/50unattended-upgrades
-  when: ( ansible_facts['distribution_release'] == 'jammy' )
+  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute'] )

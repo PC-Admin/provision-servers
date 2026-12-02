@@ -1,13 +1,32 @@
 ---
 
+# 'clone' and 'iso' modes were removed, fail loudly instead of leaving VMs running
+- name: Check spawn_on_proxmox and spawn_on_digitalocean are true or false
+  assert:
+    that:
+      - spawn_on_proxmox | type_debug == 'bool'
+      - spawn_on_digitalocean | type_debug == 'bool'
+    fail_msg: "spawn_on_proxmox and spawn_on_digitalocean must be true or false, see the upgrade notes in CHANGELOG.md"
+
+# Fail before deleting the server, instead of leaving its DNS records behind
+- name: Check there's a Cloudflare API token for the host's zone
+  assert:
+    that:
+      - cloudflare_api_tokens is defined
+      - cloudflare_zone_name in cloudflare_api_tokens
+    fail_msg: "cloudflare_api_tokens in group_vars/all has no token for the zone '{{ cloudflare_zone_name }}', see docs/cloudflare_dns.md"
+  when: cloudflare_dns | bool
+  tags: [ 'cloudflare-dns' ]
+
 # Delete DigitalOcean Server:
 - import_tasks: "{{ role_path }}/tasks/delete_do_droplet.yml"
   when: spawn_on_digitalocean | bool
 
 # Delete Proxmox VM:
 - import_tasks: "{{ role_path }}/tasks/delete_proxmox_vm.yml"
-  when: spawn_on_proxmox in ['clone', 'iso']
+  when: spawn_on_proxmox | bool
 
 # Delete CloudFlare DNS Record:
 - import_tasks: "{{ role_path }}/tasks/delete_cloudflare_dns.yml"
+  when: cloudflare_dns | bool
   tags: [ 'cloudflare-dns' ]
