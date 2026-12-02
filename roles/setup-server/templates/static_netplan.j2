@@ -1,8 +1,11 @@
-# This is the network config written by 'subiquity'
+# This is the static IP config written by the provision-servers setup-server role
 network:
   renderer: networkd
   ethernets:
     {{ ansible_default_ipv4.interface }}:
+      match:
+        macaddress: "{{ ansible_default_ipv4.macaddress }}"
+      set-name: {{ ansible_default_ipv4.interface }}
       addresses:
         - {{ static_ipv4_with_mask }}
       routes:

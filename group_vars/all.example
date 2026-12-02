@@ -2,8 +2,10 @@
 # DigitalOcean API Token (optional)
 do_api_token: << DigitalOcean API Token >>
 
-# Cloudflare API Token (optional)
-cloudflare_api_token: << CloudFlare Users Global Token >>
+# Cloudflare API Tokens (optional), one per zone, see docs/cloudflare_dns.md
+cloudflare_api_tokens:
+  testing.org: "<< Cloudflare API Token for testing.org >>"
+  bestozvapes.com: "<< Cloudflare API Token for bestozvapes.com >>"
 
 # Proxmox API User/Token (optional)
 proxmox_user: "root@pam"

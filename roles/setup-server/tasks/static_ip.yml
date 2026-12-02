@@ -1,49 +1,69 @@
 ---
 
-- name: Collect name of netplan config file
+# Netplan is used by Ubuntu and the Proxmox cloud images, /etc/network/interfaces by older Debian installs
+- name: Collect the netplan config files
   delegate_to: "{{ server_ipv4 }}"
   become: true
-  ansible.builtin.shell: |
-    basename $(ls /etc/netplan/*.yaml)
-  register: netplan_config_file
-  when: ansible_facts['distribution_release'] == 'jammy'
+  ansible.builtin.find:
+    paths: /etc/netplan
+    patterns: "*.yaml"
+  register: netplan_config_files
 
-- name: Backup current netplan configuration (Ubuntu)
+- name: Backup current netplan configuration (netplan)
   delegate_to: "{{ server_ipv4 }}"
   become: true
   ansible.builtin.copy:
-    src: /etc/netplan/{{ netplan_config_file.stdout }}
-    dest: "/etc/netplan/{{ netplan_config_file.stdout }}.bak.{{ ansible_date_time.iso8601_micro }}"
+    src: "{{ netplan_config_files.files[0].path }}"
+    dest: "{{ netplan_config_files.files[0].path }}.bak.{{ ansible_date_time.iso8601_micro }}"
     remote_src: true
-  when: ansible_facts['distribution_release'] == 'jammy'
+  when: netplan_config_files.matched > 0
   ignore_errors: true
 
-- name: Set static IP (Ubuntu)
+- name: Check if the host uses cloud-init
+  delegate_to: "{{ server_ipv4 }}"
+  ansible.builtin.stat:
+    path: /etc/cloud/cloud.cfg.d
+  register: cloud_init_config_dir
+
+# Otherwise cloud-init would put DHCP back if it ever sees the VM as a new instance
+- name: Stop cloud-init from rewriting the network configuration (netplan)
+  delegate_to: "{{ server_ipv4 }}"
+  become: true
+  ansible.builtin.copy:
+    content: |
+      network: {config: disabled}
+    dest: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+    mode: '0644'
+  when:
+    - netplan_config_files.matched > 0
+    - cloud_init_config_dir.stat.isdir | default(false)
+
+- name: Set static IP (netplan)
   delegate_to: "{{ server_ipv4 }}"
   become: true
   ansible.builtin.template:
     src: "{{ role_path }}/templates/static_netplan.j2"
-    dest: /etc/netplan/{{ netplan_config_file.stdout }}
+    dest: "{{ netplan_config_files.files[0].path }}"
     mode: '0600'
-  when: ansible_facts['distribution_release'] == 'jammy'
+  when: netplan_config_files.matched > 0
 
-- name: Apply netplan configuration (Ubuntu)
+- name: Apply netplan configuration (netplan)
   delegate_to: "{{ server_ipv4 }}"
   become: true
   ansible.builtin.shell: | # The sleep here is needed so that ansible can exit the SSH session before the change occurs
       nohup bash -c "sleep 1 && netplan apply" &
-  when: ansible_facts['distribution_release'] == 'jammy'
+  when: netplan_config_files.matched > 0
 
-- name: Set static IP (Debian) 1/2
+- name: Set static IP (ifupdown) 1/2
   delegate_to: "{{ server_ipv4 }}"
   become: true
   lineinfile:
     path: /etc/network/interfaces
     regexp: '^iface {{ ansible_default_ipv4.interface }} inet dhcp'
     line: '#iface {{ ansible_default_ipv4.interface }} inet dhcp'
-  when: ansible_facts['distribution_release'] in ['bookworm', 'trixie']
+  when: netplan_config_files.matched == 0
 
-- name: Set static IP (Debian) 2/2
+- name: Set static IP (ifupdown) 2/2
   delegate_to: "{{ server_ipv4 }}"
   become: true
   blockinfile:
@@ -54,13 +74,13 @@
         address {{ static_ipv4_with_mask.split('/')[0] }}
         netmask {{ ansible_default_ipv4.netmask }}
         gateway {{ ansible_default_ipv4.gateway }}
-  when: ansible_facts['distribution_release'] in ['bookworm', 'trixie']
+  when: netplan_config_files.matched == 0
 
-- name: Apply the new networking configuration (Debian)
+- name: Apply the new networking configuration (ifupdown)
   delegate_to: "{{ server_ipv4 }}"
   become: true
   ansible.builtin.shell: |
     nohup bash -c 'sleep 5 && systemctl restart networking' &
+  when: netplan_config_files.matched == 0
   async: 10
   poll: 0
-  when: ansible_facts['distribution_release'] in ['bookworm', 'trixie']

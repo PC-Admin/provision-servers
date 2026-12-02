@@ -10,8 +10,8 @@ How tasks in this repo are laid out. When in doubt, match the file you're editin
 4. The module and its arguments
 5. `when`
 6. Any other keywords, in this order: `loop` / `with_items`, `loop_control`, `until` / `delay` / `retries`, `async` / `poll`, `changed_when` / `failed_when`, `run_once`, `ignore_errors`
-7. `register`
-8. `tags`
+7. `tags`
+8. `register`
 
 ```yaml
 - name: Install necessary packages on target machine

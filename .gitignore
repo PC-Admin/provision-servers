@@ -1,5 +1,5 @@
 .vscode
-inventories/*/host_vars/*/vars.yml
+inventories/*/host_vars/*/*.yml
 inventories/*/hosts
 inventories/*/hosts/test*
 group_vars/all

@@ -3,13 +3,12 @@
 - name: Create A records to point to the servers IP
   delegate_to: 127.0.0.1
   community.general.cloudflare_dns:
-    zone: '{{ cloudflare_zone_name }}'
-    record: '{{ item }}'
+    zone: "{{ cloudflare_zone_name }}"
+    record: "{{ item }}"
     type: A
     ttl: 120
-    value: '{{ server_ipv4_final }}'
-    account_email: '{{ cloudflare_email }}'
-    account_api_token: '{{ cloudflare_api_token }}'
+    value: "{{ server_ipv4_final }}"
+    api_token: "{{ cloudflare_api_tokens[cloudflare_zone_name] }}"
     state: present
   with_items: "{{ server_subdomains }}"
   when: ( server_ipv4_final | length > 0 )
@@ -18,19 +17,18 @@
 - name: Print the new IPv4 DNS record
   delegate_to: 127.0.0.1
   ansible.builtin.debug:
-    msg: Record IPv4 - {{ record_ipv4 }}
+    msg: "Record IPv4 - {{ record_ipv4 }}"
   when: ( server_ipv4_final | length > 0 )
 
 - name: Create AAAA records to point to the servers IP
   delegate_to: 127.0.0.1
   community.general.cloudflare_dns:
-    zone: '{{ cloudflare_zone_name }}'
-    record: '{{ item }}'
+    zone: "{{ cloudflare_zone_name }}"
+    record: "{{ item }}"
     type: AAAA
     ttl: 120
-    value: '{{ server_ipv6 }}'
-    account_email: '{{ cloudflare_email }}'
-    account_api_token: '{{ cloudflare_api_token }}'
+    value: "{{ server_ipv6 }}"
+    api_token: "{{ cloudflare_api_tokens[cloudflare_zone_name] }}"
     state: present
   with_items: "{{ server_subdomains }}"
   when: ( server_ipv6 | length > 0 ) and ( server_ipv4 | length == 0 )
@@ -39,5 +37,5 @@
 - name: Print the new IPv6 DNS record
   delegate_to: 127.0.0.1
   ansible.builtin.debug:
-    msg: Record IPv6 - {{ record_ipv6 }}
+    msg: "Record IPv6 - {{ record_ipv6 }}"
   when: ( server_ipv6 | length > 0 ) and ( server_ipv4 | length == 0 )

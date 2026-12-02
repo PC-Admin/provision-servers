@@ -1,20 +1,37 @@
 ---
 
+# 'clone' and 'iso' modes were removed, fail loudly instead of silently skipping hosts
+- name: Check spawn_on_proxmox and spawn_on_digitalocean are true or false
+  assert:
+    that:
+      - spawn_on_proxmox | type_debug == 'bool'
+      - spawn_on_digitalocean | type_debug == 'bool'
+    fail_msg: "spawn_on_proxmox and spawn_on_digitalocean must be true or false, see the upgrade notes in CHANGELOG.md"
+
+# Fail before creating the server, instead of when its DNS records are created
+- name: Check there's a Cloudflare API token for the host's zone
+  assert:
+    that:
+      - cloudflare_api_tokens is defined
+      - cloudflare_zone_name in cloudflare_api_tokens
+    fail_msg: "cloudflare_api_tokens in group_vars/all has no token for the zone '{{ cloudflare_zone_name }}', see docs/cloudflare_dns.md"
+  when: cloudflare_dns | bool
+
 # Spawn a Server
 - import_tasks: "{{ role_path }}/tasks/spawn_do_droplet.yml"
   when: spawn_on_digitalocean | bool
 
-# Install a Server from an ISO image
-- import_tasks: "{{ role_path }}/tasks/install_proxmox_iso_vms.yml"
-  when: spawn_on_proxmox == 'iso'
+# Upload the custom cloud images to Proxmox
+- import_tasks: "{{ role_path }}/tasks/upload_proxmox_images.yml"
+  when: spawn_on_proxmox | bool
 
 # Spawn a Server
 - import_tasks: "{{ role_path }}/tasks/spawn_proxmox_vms.yml"
-  when: spawn_on_proxmox in ['clone', 'iso']
+  when: spawn_on_proxmox | bool
 
 # Add Proxmox Disks
 - import_tasks: "{{ role_path }}/tasks/add_proxmox_disks.yml"
-  when: spawn_on_proxmox in ['clone', 'iso']
+  when: spawn_on_proxmox | bool
   tags: disks
 
 # Save server IPs
