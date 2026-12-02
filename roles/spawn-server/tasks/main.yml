@@ -17,13 +17,13 @@
     fail_msg: "cloudflare_api_tokens in group_vars/all has no token for the zone '{{ cloudflare_zone_name }}', see docs/cloudflare_dns.md"
   when: cloudflare_dns | bool
 
+# Check the custom cloud images are on Proxmox, before creating anything
+- import_tasks: "{{ role_path }}/tasks/check_proxmox_images.yml"
+  when: spawn_on_proxmox | bool
+
 # Spawn a Server
 - import_tasks: "{{ role_path }}/tasks/spawn_do_droplet.yml"
   when: spawn_on_digitalocean | bool
-
-# Upload the custom cloud images to Proxmox
-- import_tasks: "{{ role_path }}/tasks/upload_proxmox_images.yml"
-  when: spawn_on_proxmox | bool
 
 # Spawn a Server
 - import_tasks: "{{ role_path }}/tasks/spawn_proxmox_vms.yml"

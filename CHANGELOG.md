@@ -4,6 +4,32 @@
 All notable changes to this project are listed here.
 
 
+## 2026-12-02 (agent API token)
+
+spawn.yml and remove.yml can now run with a Proxmox API token that only covers one pool of VMs. VMs outside the pool are invisible to it, so remove.yml can't delete them. It still shuts them down over SSH first though, see the roadmap.
+
+That token can't upload images, so uploads are now a separate step for a human: upload-images.yml asks for your Proxmox username and password and logs in with those. spawn.yml no longer uploads images. It checks each host's image is on its node, and tells you to run upload-images.yml when it isn't.
+
+### Upgrade notes
+
+- Without `proxmox_pool`, VMs are created outside any pool, as before. To switch to the restricted token, follow [docs/proxmox_api_token.md](docs/proxmox_api_token.md) and set `proxmox_pool` in `group_vars/all`.
+- spawn.yml no longer uploads images, whatever token it uses. Run upload-images.yml after building a new image, or spawn.yml stops on the hosts that use it.
+
+### Added
+
+- The `proxmox_pool` variable. spawn.yml creates each VM in this pool.
+- [docs/proxmox_api_token.md](docs/proxmox_api_token.md) sets up the `agent@pve` token. It only gets VM privileges on its pool, disk space on the VM storage and the vmbr0 bridge: no `Sys.*` privileges, no permission editing and no image uploads.
+- upload-images.yml, which uploads each host's custom image to its Proxmox node, logging in with the Proxmox username and password you type in, and prints each host's image and whether it was just uploaded. Your login needs `Datastore.AllocateTemplate` and `Datastore.Audit` on the import storage, see [docs/proxmox_cloud_images.md](docs/proxmox_cloud_images.md#uploading-the-images).
+
+### Changed
+
+- spawn.yml no longer uploads images. Before creating anything, it checks each host's image is on its node's `proxmox_import_storage`, and stops that host with the upload-images.yml command to run if it isn't. It also no longer needs the image to be built on the machine running it.
+
+### Removed
+
+- `roles/spawn-server/tasks/upload_proxmox_images.yml`. Its tasks moved into upload-images.yml.
+
+
 ## 2026-12-02 (cloud images)
 
 Proxmox VMs are now created from official cloud images, using only the Proxmox API. Nothing connects to the Proxmox hosts over SSH any more.

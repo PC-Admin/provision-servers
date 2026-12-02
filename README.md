@@ -33,20 +33,28 @@ source .venv/bin/activate
 
 ## Prepare Proxmox Cloud Images
 
-Proxmox VMs are created from official Debian 13 or Ubuntu 26.04 cloud images, using only the Proxmox API (no SSH to the Proxmox hosts). Build the images with `./image-creator.py` and see [docs/proxmox_cloud_images.md](docs/proxmox_cloud_images.md) for the one-time Proxmox setup.
+Proxmox VMs are created from official Debian 13 or Ubuntu 26.04 cloud images, using only the Proxmox API (no SSH to the Proxmox hosts). See [docs/proxmox_cloud_images.md](docs/proxmox_cloud_images.md) for the one-time Proxmox setup and the tools `./image-creator.py` needs.
 
 
 ## Setup Servers
 
 1) Configure the [inventories/](inventories/) files for all the desired inventories and hosts appropriately.
 
-2) Configure the DigitalOcean, Proxmox and CloudFlare API tokens in [group_vars/all](group_vars/all). CloudFlare needs a separate token for each zone, see [docs/cloudflare_dns.md](docs/cloudflare_dns.md).
+2) Configure the DigitalOcean, Proxmox and CloudFlare API tokens in [group_vars/all](group_vars/all). CloudFlare needs a separate token for each zone, see [docs/cloudflare_dns.md](docs/cloudflare_dns.md). To create a Proxmox token that can only manage its own pool of VMs, see [docs/proxmox_api_token.md](docs/proxmox_api_token.md).
 ```
 cp -n group_vars/all.example group_vars/all
 nano group_vars/all
 ```
 
-3) Run the spawn.yml playbook:
+3) For Proxmox hosts, build the cloud images into [images/](images/). This is only needed once, and again after changing an image's pin in [image-creator.py](image-creator.py). It skips anything that's already done:
+
+`./image-creator.py`
+
+4) Upload the images to your Proxmox nodes. spawn.yml never uploads images, and stops on any host whose image isn't on its node yet. This asks for your Proxmox username and password, skips images a node already has, and prints what it uploaded for each host. See [docs/proxmox_cloud_images.md](docs/proxmox_cloud_images.md#uploading-the-images) for the privileges your login needs:
+
+`ansible-playbook -v -i inventories/demo/hosts upload-images.yml`
+
+5) Run the spawn.yml playbook:
 
 `ansible-playbook -v -i inventories/demo/hosts spawn.yml`
 
@@ -83,11 +91,15 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Roadmap
 
-- Seperate UFW sections into a seperate playbook as it's overkill for some use cases - DONE
-- Saner DNS advice? (should only display if the playbook isn't setting DNS at all) - DONE
-- Update setup-server section, remove non-generic sections - DONE
-- Allow setting custom DNS for hosts, if not default to Cloudflare - DONE
-- Alert the user when unapplied changes are detected in Proxmox hosts (So they can manually restart these hosts) - DONE
-- Create a list of virtual Proxmox disks for each host. - DONE
+- Replace the root@pam token with an agent@pve token that only covers a service VM pool. Prod VMs outside the pool become invisible to it, so a wrong remove.yml gets "not found" instead of a deleted VM. The playbook needs pool: service on VM create. Leave out all Sys.* permissions, permission editing, and image-upload rights. [DONE]
+- remove.yml shuts down over SSH first: it shuts down whatever server_url resolves to, before it touches the API. The token turns a wrong delete into "not found", but the shutdown still happens if the agent's key works on that host.
+- Let agents make and restore backups, but never delete them:
+  - On plain Proxmox backup storage this can't work. An agent that can make backups can also unprotect and delete them, and a "keep last N" setting lets it push old ones out by taking new ones.
+  - A Proxmox Backup Server can do it. Connect it to Proxmox with a "backup only" account, which can create and restore but not prune or delete. Run pruning yourself, and give agent backups their own datastore with a disk quota.
+- Prod and demo inventories share [testing_servers]. Move prod out of the agent's checkout and make remove.yml require --limit.
+- DNS delete matches by name only. Removing mash would also delete authentik's record. Double check the IP it resolves too, and add an ownership comment to records the tool creates.
+- Check for reused/orphaned VMIDs on Proxmox with a separate script in ./scripts/. Reused VM IDs are a hole. A VM created with ID N can attach any leftover vm-N-disk-* volume and restore old backups for ID N, with no storage permission at all. This affects the orphaned disks of VM IDs 104/106/107/116/114. We need a way of examining these easily, perhaps through the proxmox api?
+- Run the agent as its own Unix user. Keep it out of lxd, sudo and adm, and don't give it gid 1000. It gets its own ssh-agent holding only a dedicated ssh key, its own services-only tokens and its own repo clone. A side effect is that it can't trigger touch prompts on the admin's security keys.
 - Cleanup known hosts when deleting servers
 - Batch testing for playbook changes
+

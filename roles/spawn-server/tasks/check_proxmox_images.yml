@@ -1,0 +1,30 @@
+---
+
+# Not run_once: in ansible-core 2.21 a run_once set_fact or debug before setup-server gathers facts
+# makes every host share one ansible_facts, so they all get the facts of the last host gathered
+- name: Collect the custom image filenames from image-creator.py
+  set_fact:
+    proxmox_image_files: "{{ lookup('pipe', playbook_dir ~ '/image-creator.py --list') | from_json }}"
+
+- name: Check each hosts proxmox_image is a known image
+  assert:
+    that:
+      - proxmox_image in proxmox_image_files
+    fail_msg: "proxmox_image must be one of {{ proxmox_image_files.keys() | join(', ') }}"
+
+# Uploads are human-only (upload-images.yml), spawn.yml never uploads images.
+# Per host, not run_once: a run_once task is skipped for every host when the first host isn't on Proxmox
+- name: List the images on each hosts Proxmox node import storage
+  delegate_to: localhost
+  community.proxmox.proxmox_storage_contents_info:
+    api_host: "{{ proxmox_host }}"
+    node: "{{ proxmox_node }}"
+    storage: "{{ proxmox_import_storage }}"
+    content: import
+  register: proxmox_import_contents
+
+- name: Check each hosts image has been uploaded to its Proxmox node
+  assert:
+    that:
+      - ( proxmox_import_storage ~ ':import/' ~ proxmox_image_files[proxmox_image] ) in ( proxmox_import_contents.proxmox_storage_content | map(attribute='volid') )
+    fail_msg: "{{ proxmox_image_files[proxmox_image] }} isn't on {{ proxmox_import_storage }} on {{ proxmox_node }} yet. Run ./image-creator.py if it isn't built, then upload it yourself with: ansible-playbook -i {{ inventory_file | relpath(playbook_dir) }} upload-images.yml --limit {{ inventory_hostname }}"
