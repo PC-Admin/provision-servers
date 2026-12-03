@@ -1,0 +1,8 @@
+
+- name: "Configures each Proxmox Backup Server host, see docs/proxmox_backup_server.md"
+  hosts: testing_servers
+  gather_facts: false
+
+  roles:
+    - when: proxmox_backup_server | default(false) | bool
+      role: proxmox-backup

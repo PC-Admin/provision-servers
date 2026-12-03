@@ -1,8 +1,13 @@
 ---
 
-# The root disk is imported from the custom image in one create call, cloud-init then sets the root SSH key and hostname
-- name: Create a new VM from the custom cloud image for each host (sequentially)
+# Cloud images: the root disk is imported from the custom image in one create call, cloud-init then sets the root SSH key and hostname.
+# ISOs: the root disk is blank and the installer ISO is in the CD drive. The blank disk can't boot, so the VM boots the
+# ISO, which installs onto the disk without asking. The answer file baked into the ISO sets the root SSH key.
+- name: Create a new VM from the custom image for each host (sequentially)
   delegate_to: localhost
+  vars:
+    is_iso: "{{ hostvars[item].proxmox_image_is_iso }}"
+    image: "{{ hostvars[item].proxmox_import_storage }}:{{ 'iso' if is_iso else 'import' }}/{{ proxmox_image_files[hostvars[item].proxmox_image] }}"
   community.proxmox.proxmox_kvm:
     api_host: "{{ hostvars[item].proxmox_host }}"
     name: "{{ hostvars[item].inventory_hostname }}"
@@ -17,19 +22,18 @@
     agent: '1'
     scsihw: virtio-scsi-single
     scsi:
-      scsi0: "{{ hostvars[item].proxmox_storage }}:0,import-from={{ hostvars[item].proxmox_import_storage }}:import/{{ proxmox_image_files[hostvars[item].proxmox_image] }},format=qcow2,iothread=1"
+      scsi0: "{{ hostvars[item].proxmox_storage ~ ':' ~ hostvars[item].proxmox_root_disk_size ~ ',format=qcow2,iothread=1' if is_iso else hostvars[item].proxmox_storage ~ ':0,import-from=' ~ image ~ ',format=qcow2,iothread=1' }}"
     ide:
-      ide2: "{{ hostvars[item].proxmox_storage }}:cloudinit"
+      ide2: "{{ image ~ ',media=cdrom' if is_iso else hostvars[item].proxmox_storage ~ ':cloudinit' }}"
     serial:
       serial0: socket
     net:
       net0: "virtio,bridge=vmbr0,firewall=1"
-    boot: "order=scsi0"
-    ciuser: root
-    sshkeys: "{{ lookup('file', hostvars[item].ssh_key_file_public) }}"
-    ipconfig:
-      ipconfig0: "ip=dhcp"
-    ciupgrade: false  # setup-server upgrades the packages anyway
+    boot: "{{ 'order=scsi0;ide2' if is_iso else 'order=scsi0' }}"
+    ciuser: "{{ omit if is_iso else 'root' }}"
+    sshkeys: "{{ omit if is_iso else lookup('file', hostvars[item].ssh_key_file_public) }}"
+    ipconfig: "{{ omit if is_iso else {'ipconfig0': 'ip=dhcp'} }}"
+    ciupgrade: "{{ omit if is_iso else false }}"  # setup-server upgrades the packages anyway
     state: present
     timeout: 300
   when: hostvars[item].spawn_on_proxmox | bool
@@ -49,7 +53,8 @@
     - inventory_hostname == item.item
   loop: "{{ new_vm_info.results }}"
 
-# Done before the first boot, the image grows its own root partition and filesystem to fit
+# Done before the first boot, the image grows its own root partition and filesystem to fit.
+# An ISO host's disk is created at full size.
 - name: Grow the root disk of the new VMs to proxmox_root_disk_size
   delegate_to: localhost
   community.proxmox.proxmox_disk:
@@ -58,7 +63,9 @@
     disk: scsi0
     size: "{{ proxmox_root_disk_size }}G"
     state: resized
-  when: vm_created | bool
+  when:
+    - vm_created | bool
+    - not proxmox_image_is_iso
 
 - name: Set VM cores/memory/balloon/shares via the Proxmox API
   delegate_to: localhost
@@ -102,8 +109,62 @@
   when: hostvars[item].vmid is defined
   run_once: true
 
-# The API returns a 500 error until the guest agent is running
-- name: Probe the QEMU guest agent API for each VMs network details for up to 180 seconds
+# The installer powers the VM off when it's done (reboot-mode in image-files/pbs-answer.toml)
+- name: Wait up to 15 minutes for the unattended install on each new ISO VM to finish (sequentially)
+  delegate_to: localhost
+  uri:
+    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/qemu/{{ hostvars[item].vmid }}/status/current"
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    validate_certs: no
+  when:
+    - hostvars[item].vm_created | default(false) | bool
+    - hostvars[item].proxmox_image_is_iso | default(false)
+  loop: "{{ ansible_play_hosts }}"
+  until: install_status.json.data.status == 'stopped'
+  delay: 10
+  retries: 90
+  run_once: true
+  register: install_status
+
+# The prepared ISO wipes the disk without asking, so if it stayed in the CD drive, any later boot that
+# fell through to it would reinstall over the VM. Done while the VM is off, so nothing is left pending.
+# PUT waits for the change, POST would return before the permission check (VM.Config.CDROM) and hide a 403.
+- name: Remove the installer ISO from each new ISO VM and boot only from its disk (sequentially)
+  delegate_to: localhost
+  uri:
+    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/qemu/{{ hostvars[item].vmid }}/config"
+    method: PUT
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    body_format: form-urlencoded
+    body:
+      delete: ide2
+      boot: order=scsi0
+    validate_certs: no
+  when:
+    - hostvars[item].vm_created | default(false) | bool
+    - hostvars[item].proxmox_image_is_iso | default(false)
+  loop: "{{ ansible_play_hosts }}"
+  changed_when: true
+  run_once: true
+
+- name: Start each new ISO VM from its disk (sequentially)
+  delegate_to: localhost
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ hostvars[item].proxmox_host }}"
+    vmid: "{{ hostvars[item].vmid }}"
+    node: "{{ hostvars[item].proxmox_node }}"
+    state: started
+  when:
+    - hostvars[item].vm_created | default(false) | bool
+    - hostvars[item].proxmox_image_is_iso | default(false)
+  loop: "{{ ansible_play_hosts }}"
+  run_once: true
+
+# The API returns a 500 error until the guest agent is running. On an ISO VM the first-boot script
+# installs the guest agent first (image-files/pbs-first-boot.sh), so it gets longer.
+- name: Probe the QEMU guest agent API for each VMs network details for up to 180 seconds (10 minutes on ISO VMs)
   delegate_to: localhost
   uri:
     url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/qemu/{{ hostvars[item].vmid }}/agent/network-get-interfaces"
@@ -116,7 +177,7 @@
     - guest_network.status == 200
     - guest_network.json.data.result | rejectattr('name', '==', 'lo') | map(attribute='ip-addresses', default=[]) | flatten | selectattr('ip-address-type', '==', 'ipv4') | list | length > 0
   delay: 10
-  retries: 18
+  retries: "{{ 60 if hostvars[item].proxmox_image_is_iso | default(false) else 18 }}"
   run_once: true
   ignore_errors: true
   register: guest_network

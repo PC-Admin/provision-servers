@@ -22,7 +22,7 @@ How it works:
 
 ## One-Time Proxmox Setup
 
-1) Enable the 'Import' content type on the storage you'll use for `proxmox_import_storage`: Datacenter > Storage > Edit > Content. It needs to be a file-based storage (e.g. Directory, NFS), present on each node you spawn VMs on.
+1) Enable the 'Import' content type on the storage you'll use for `proxmox_import_storage`: Datacenter > Storage > Edit > Content. It needs to be a file-based storage (e.g. Directory, NFS), present on each node you spawn VMs on. For a Proxmox Backup Server VM, which is installed from an ISO, enable 'ISO image' as well, see [proxmox_backup_server.md](proxmox_backup_server.md).
 
 2) Check your API token has these privileges. The `agent@pve` token from [proxmox_api_token.md](proxmox_api_token.md) has exactly these, with the VM privileges limited to its pool:
 
@@ -30,7 +30,7 @@ How it works:
 |---|---|
 | Import storage | `Datastore.Audit` |
 | VM storage | `Datastore.AllocateSpace` |
-| VMs | `VM.Allocate`, `VM.Audit`, `VM.PowerMgmt`, `VM.Config.Options`, `VM.Config.HWType`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.Config.Network`, `VM.Config.Cloudinit`, `VM.GuestAgent.Audit`, `VM.GuestAgent.FileRead` |
+| VMs | `VM.Allocate`, `VM.Audit`, `VM.PowerMgmt`, `VM.Config.Options`, `VM.Config.HWType`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.Config.CDROM`, `VM.Config.Network`, `VM.Config.Cloudinit`, `VM.GuestAgent.Audit`, `VM.GuestAgent.FileRead` |
 | Bridge | `SDN.Use` |
 
 Uploading a new image also needs `Datastore.AllocateTemplate` on the import storage. The `agent@pve` token leaves it out, so new images are uploaded with upload-images.yml, which logs in as you, see [Uploading the Images](#uploading-the-images).

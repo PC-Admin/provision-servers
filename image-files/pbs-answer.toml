@@ -1,0 +1,30 @@
+# Answer file for the Proxmox Backup Server auto-installer, baked into the ISO by ./image-creator.py.
+# The root_password_hashed and root_ssh_keys placeholders are filled in when the ISO is built. Every VM
+# installed from the ISO gets these settings. See https://pve.proxmox.com/wiki/Automated_Installation
+
+[global]
+keyboard = "en-us"
+country = "au"
+timezone = "UTC"
+# Placeholders shared by every VM, roles/proxmox-backup sets each VM's real name in /etc/hosts
+fqdn = "pbs.invalid"
+mailto = "root@pbs.invalid"
+# The installer needs a root password. This is the hash of a random one nobody knows, set a real
+# one with passwd over SSH to log in to the web UI
+root-password-hashed = ${root_password_hashed}
+# From --ssh-key, these keys can log in as root on every VM installed from the ISO
+root-ssh-keys = [${root_ssh_keys}]
+# Power off instead of rebooting, so spawn.yml can remove the ISO before the first boot
+reboot-mode = "power-off"
+
+[network]
+source = "from-dhcp"
+
+[disk-setup]
+filesystem = "ext4"
+# scsi0, the VM's only disk during the install. It's wiped without asking
+disk-list = ["sda"]
+
+[first-boot]
+source = "from-iso"
+ordering = "network-online"

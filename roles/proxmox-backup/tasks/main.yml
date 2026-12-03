@@ -1,0 +1,23 @@
+---
+
+# These tasks run on the host itself (ansible_host), as setup-proxmox-backup.yml runs on its own
+# after spawn.yml. They read PBS's state with proxmox-backup-manager's JSON output, so they only
+# report a change when they make one.
+
+# Gather facts, the release name and the servers IP
+- name: Gather network facts
+  ansible.builtin.setup:
+    gather_subset:
+      - network
+
+# APT repositories
+- import_tasks: "{{ role_path }}/tasks/apt_repositories.yml"
+
+# Hostname, DNS and certificate
+- import_tasks: "{{ role_path }}/tasks/hostname.yml"
+
+# Datastore, pruning and garbage collection
+- import_tasks: "{{ role_path }}/tasks/datastore.yml"
+
+# The user PVE connects as
+- import_tasks: "{{ role_path }}/tasks/pve_user.yml"

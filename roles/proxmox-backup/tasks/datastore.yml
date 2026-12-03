@@ -1,0 +1,62 @@
+---
+
+- name: List the datastores
+  become: true
+  ansible.builtin.command: proxmox-backup-manager datastore list --output-format json
+  changed_when: false
+  register: pbs_datastores
+
+- name: Find the datastore disk
+  become: true
+  stat:
+    path: "{{ pbs_datastore_disk }}"
+  register: pbs_datastore_disk_stat
+
+- name: Check the datastore disk exists
+  assert:
+    that:
+      - pbs_datastore_disk_stat.stat.exists
+    fail_msg: "{{ pbs_datastore_disk }} doesn't exist, add it as scsi1 in proxmox_extra_disks and run spawn.yml"
+  when: pbs_datastore not in ( pbs_datastores.stdout | from_json | map(attribute='name') )
+
+# PBS refuses a disk that has partitions or is in use, so this never formats a disk with data on it
+- name: Format the datastore disk and create the datastore on it
+  become: true
+  ansible.builtin.command: |
+    proxmox-backup-manager disk fs create {{ pbs_datastore }} --disk {{ pbs_datastore_disk_stat.stat.lnk_source | basename }} --filesystem ext4 --add-datastore true
+  when: pbs_datastore not in ( pbs_datastores.stdout | from_json | map(attribute='name') )
+
+- name: Collect the datastore's settings
+  become: true
+  ansible.builtin.command: proxmox-backup-manager datastore show {{ pbs_datastore }} --output-format json
+  changed_when: false
+  register: pbs_datastore_config
+
+- name: Set the datastore's garbage collection schedule
+  become: true
+  ansible.builtin.command: proxmox-backup-manager datastore update {{ pbs_datastore }} --gc-schedule {{ pbs_gc_schedule }}
+  when: ( pbs_datastore_config.stdout | from_json ).get('gc-schedule') != pbs_gc_schedule
+
+- name: List the prune jobs
+  become: true
+  ansible.builtin.command: proxmox-backup-manager prune-job list --output-format json
+  changed_when: false
+  register: pbs_prune_jobs
+
+- name: Create the datastore's prune job
+  become: true
+  ansible.builtin.command: |
+    proxmox-backup-manager prune-job create {{ pbs_datastore }}-prune --store {{ pbs_datastore }} --schedule {{ pbs_prune_schedule }}{% for key, value in pbs_prune_keep.items() %} --{{ key }} {{ value }}{% endfor %}
+  when: ( pbs_datastore ~ '-prune' ) not in ( pbs_prune_jobs.stdout | from_json | map(attribute='id') )
+
+# Changed when laying the settings over the current job changes it
+- name: Update the datastore's prune job
+  become: true
+  vars:
+    pbs_prune_job: "{{ pbs_prune_jobs.stdout | from_json | selectattr('id', '==', pbs_datastore ~ '-prune') | first }}"
+    pbs_prune_settings: "{{ pbs_prune_keep | combine({'schedule': pbs_prune_schedule}) }}"
+  ansible.builtin.command: |
+    proxmox-backup-manager prune-job update {{ pbs_datastore }}-prune{% for key, value in pbs_prune_settings.items() %} --{{ key }} {{ value }}{% endfor %}
+  when:
+    - ( pbs_datastore ~ '-prune' ) in ( pbs_prune_jobs.stdout | from_json | map(attribute='id') )
+    - pbs_prune_job | combine(pbs_prune_settings) != pbs_prune_job

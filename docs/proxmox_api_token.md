@@ -15,7 +15,7 @@ sudo /usr/sbin/pveum user add agent@pve --comment "provision-servers agent, API 
 
 2) Create a role with only the VM privileges the playbooks use, and give it to the user on the pool:
 ```
-sudo /usr/sbin/pveum role add AgentUser --privs "VM.Allocate,VM.Audit,VM.PowerMgmt,VM.Config.Options,VM.Config.HWType,VM.Config.CPU,VM.Config.Memory,VM.Config.Disk,VM.Config.Network,VM.Config.Cloudinit,VM.GuestAgent.Audit,VM.GuestAgent.FileRead"
+sudo /usr/sbin/pveum role add AgentUser --privs "VM.Allocate,VM.Audit,VM.PowerMgmt,VM.Config.Options,VM.Config.HWType,VM.Config.CPU,VM.Config.Memory,VM.Config.Disk,VM.Config.CDROM,VM.Config.Network,VM.Config.Cloudinit,VM.GuestAgent.Audit,VM.GuestAgent.FileRead"
 sudo /usr/sbin/pveum acl modify /pool/service --users agent@pve --roles AgentUser
 ```
 
@@ -56,6 +56,7 @@ sudo /usr/sbin/pveum user token permissions agent@pve ansible
 ╞═══════════════════════════════╪═════════════════════════════╡
 │ /pool/service                 │ VM.Allocate (*)             │
 │                               │ VM.Audit (*)                │
+│                               │ VM.Config.CDROM (*)         │
 │                               │ VM.Config.CPU (*)           │
 │                               │ VM.Config.Cloudinit (*)     │
 │                               │ VM.Config.Disk (*)          │
@@ -90,6 +91,11 @@ proxmox_pool: "service"
 - spawn.yml creates each VM in `proxmox_pool`. The token can't create VMs outside the pool, so without it the create fails with a 403 error.
 
 - The token can't upload images, and spawn.yml doesn't try: it stops on any host whose image isn't on its node yet. Upload each new image first with upload-images.yml, which logs in with your own Proxmox username and password, see [proxmox_cloud_images.md](proxmox_cloud_images.md#uploading-the-images).
+
+- `VM.Config.CDROM` is only used for VMs installed from an ISO, such as the Proxmox Backup Server, see [proxmox_backup_server.md](proxmox_backup_server.md). That ISO installs itself onto the VM's disk without asking, wiping whatever is there. So once the install is done, spawn.yml removes it from the VM's CD drive, where a later boot could fall through to it and reinstall over the VM. Proxmox only checks this privilege when a CD is removed or changed, not when a VM is created with one, so without it the install still runs, then spawn.yml stops with a 403 error when it tries to remove the ISO. To add it to an `AgentUser` role made before it was in the list above:
+```
+sudo /usr/sbin/pveum role modify AgentUser --privs "VM.Config.CDROM" --append 1
+```
 
 - To let the token manage an existing VM, add it to the pool:
 ```

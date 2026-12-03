@@ -1,0 +1,21 @@
+---
+
+# The datastore PVE backs up to, on its own disk (scsi1 in proxmox_extra_disks), so the disk's size is its quota
+pbs_datastore: agent
+pbs_datastore_disk: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+
+# Pruning and garbage collection stay with PBS and you, the PVE user can't prune or delete backups.
+# Garbage collection frees the space of the backups the prune job removed.
+pbs_prune_schedule: daily
+pbs_prune_keep:
+  keep-last: 3
+  keep-daily: 7
+  keep-weekly: 4
+  keep-monthly: 6
+pbs_gc_schedule: daily
+
+# The PBS user PVE connects as. Create its API token by hand, see docs/proxmox_backup_server.md
+pbs_pve_user: pve-agent@pbs
+
+# The placeholder FQDN in image-files/pbs-answer.toml, replaced in /etc/hosts
+pbs_installer_fqdn: pbs.invalid

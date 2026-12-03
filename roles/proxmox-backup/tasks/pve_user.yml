@@ -1,0 +1,33 @@
+---
+
+- name: List the users
+  become: true
+  ansible.builtin.command: proxmox-backup-manager user list --output-format json
+  changed_when: false
+  register: pbs_users
+
+# No password, so it can't log in. It only works through the API token you create by hand,
+# so the token's secret never shows up in Ansible's output
+- name: Create the user PVE connects as
+  become: true
+  ansible.builtin.command: |
+    proxmox-backup-manager user create {{ pbs_pve_user }} --comment "PVE backups, API token only"
+  when: pbs_pve_user not in ( pbs_users.stdout | from_json | map(attribute='userid') )
+
+- name: List the access control entries
+  become: true
+  ansible.builtin.command: proxmox-backup-manager acl list --output-format json
+  changed_when: false
+  register: pbs_acls
+
+# DatastoreBackup can make backups and restore its own, but not prune or delete them
+- name: Let the user back up to and restore from the datastore
+  become: true
+  ansible.builtin.command: |
+    proxmox-backup-manager acl update /datastore/{{ pbs_datastore }} DatastoreBackup --auth-id {{ pbs_pve_user }}
+  when: >-
+    pbs_acls.stdout | from_json
+    | selectattr('path', '==', '/datastore/' ~ pbs_datastore)
+    | selectattr('ugid', '==', pbs_pve_user)
+    | selectattr('roleid', '==', 'DatastoreBackup')
+    | list | length == 0

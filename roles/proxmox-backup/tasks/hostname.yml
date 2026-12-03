@@ -1,0 +1,61 @@
+---
+
+# The installer's line points the placeholder FQDN at the IP the VM got during the install
+- name: Point the server URL at the servers IP in /etc/hosts
+  become: true
+  lineinfile:
+    path: /etc/hosts
+    regexp: '\s({{ pbs_installer_fqdn | regex_escape }}|{{ server_url | regex_escape }})(\s|$)'
+    line: "{{ ansible_facts['default_ipv4']['address'] }} {{ server_url }} {{ server_url.split('.')[0] }}"
+
+- name: Collect the DNS settings
+  become: true
+  ansible.builtin.command: proxmox-backup-manager dns get --output-format json
+  changed_when: false
+  register: pbs_dns
+
+# Instead of systemd-resolved, which setup-server skips on PBS. The installer set the search domain
+# to the placeholder FQDN's, and the certificate below is made for the hostname plus this domain.
+# Changed when laying the settings over the current ones changes them
+- name: Set the search domain and nameservers
+  become: true
+  vars:
+    pbs_dns_settings:
+      search: "{{ server_url.split('.', 1)[1] }}"
+      dns1: "{{ nameserver_primary | default('1.1.1.1') }}"
+      dns2: "{{ nameserver_fallback | default('1.0.0.1') }}"
+  ansible.builtin.command: |
+    proxmox-backup-manager dns set{% for key, value in pbs_dns_settings.items() %} --{{ key }} {{ value }}{% endfor %}
+  when: pbs_dns.stdout | from_json | combine(pbs_dns_settings) != pbs_dns.stdout | from_json
+
+- name: Collect the web interface certificate's details
+  become: true
+  ansible.builtin.command: proxmox-backup-manager cert info
+  changed_when: false
+  register: pbs_cert_info
+
+# The installer made it for the placeholder FQDN
+- name: Regenerate the self-signed certificate for the server URL
+  become: true
+  ansible.builtin.command: proxmox-backup-manager cert update --force
+  when: pbs_cert_info.stdout is not search('^\s+DNS:' ~ server_url | regex_escape ~ '$', multiline=True)
+  register: pbs_cert_update
+
+- name: Reload the PBS proxy to use the new certificate
+  become: true
+  ansible.builtin.systemd:
+    name: proxmox-backup-proxy
+    state: reloaded
+  when: pbs_cert_update.changed
+
+- name: Collect the new certificate's details
+  become: true
+  ansible.builtin.command: proxmox-backup-manager cert info
+  changed_when: false
+  when: pbs_cert_update.changed
+  register: pbs_cert_info_new
+
+# Not a secret, PVE needs it to add this server as a storage
+- name: Print the certificate fingerprint
+  debug:
+    msg: "{{ server_url }} certificate fingerprint: {{ ( pbs_cert_info_new if pbs_cert_update.changed else pbs_cert_info ).stdout | regex_search('Fingerprint \\(sha256\\): (\\S+)', '\\1') | first }}"

@@ -1,0 +1,34 @@
+---
+
+# The enterprise repository needs a subscription, apt fails with a 401 without one.
+# image-files/pbs-first-boot.sh does the same once, this role keeps it that way.
+- name: Disable the PBS enterprise repository
+  become: true
+  lineinfile:
+    path: /etc/apt/sources.list.d/pbs-enterprise.sources
+    regexp: '^Enabled:'
+    line: 'Enabled: false'
+  register: pbs_enterprise_repo
+
+- name: Enable the PBS no-subscription repository
+  become: true
+  copy:
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pbs
+      Suites: {{ ansible_facts['distribution_release'] }}
+      Components: pbs-no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    mode: '0644'
+  register: pbs_no_subscription_repo
+
+- name: Update repositories
+  become: true
+  apt:
+    update_cache: true
+  when: ( pbs_enterprise_repo.changed ) or ( pbs_no_subscription_repo.changed )
+  until: apt_status is success
+  delay: 6
+  retries: 10
+  register: apt_status

@@ -54,6 +54,20 @@
       nohup bash -c "sleep 1 && netplan apply" &
   when: netplan_config_files.matched > 0
 
+- name: Read the network interfaces file (ifupdown)
+  delegate_to: "{{ server_ipv4 }}"
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/network/interfaces
+  when: netplan_config_files.matched == 0
+  register: interfaces_file
+
+# The Proxmox installers write the DHCP lease they got during the install as a static stanza
+- name: Check whether the NIC already has a static stanza (ifupdown)
+  set_fact:
+    ifupdown_static: "{{ interfaces_file.content | b64decode is search('^iface ' ~ ansible_default_ipv4.interface ~ ' inet static', multiline=True) }}"
+  when: netplan_config_files.matched == 0
+
 - name: Set static IP (ifupdown) 1/2
   delegate_to: "{{ server_ipv4 }}"
   become: true
@@ -61,7 +75,9 @@
     path: /etc/network/interfaces
     regexp: '^iface {{ ansible_default_ipv4.interface }} inet dhcp'
     line: '#iface {{ ansible_default_ipv4.interface }} inet dhcp'
-  when: netplan_config_files.matched == 0
+  when:
+    - netplan_config_files.matched == 0
+    - not ifupdown_static
 
 - name: Set static IP (ifupdown) 2/2
   delegate_to: "{{ server_ipv4 }}"
@@ -74,7 +90,33 @@
         address {{ static_ipv4_with_mask.split('/')[0] }}
         netmask {{ ansible_default_ipv4.netmask }}
         gateway {{ ansible_default_ipv4.gateway }}
-  when: netplan_config_files.matched == 0
+  when:
+    - netplan_config_files.matched == 0
+    - not ifupdown_static
+
+- name: Replace the address of the existing static stanza (ifupdown)
+  delegate_to: "{{ server_ipv4 }}"
+  become: true
+  ansible.builtin.replace:
+    path: /etc/network/interfaces
+    after: 'iface {{ ansible_default_ipv4.interface }} inet static'
+    regexp: '^(\s+)address\s+\S+$'
+    replace: '\g<1>address {{ static_ipv4_with_mask }}'
+  when:
+    - netplan_config_files.matched == 0
+    - ifupdown_static
+
+- name: Replace the gateway of the existing static stanza (ifupdown)
+  delegate_to: "{{ server_ipv4 }}"
+  become: true
+  ansible.builtin.replace:
+    path: /etc/network/interfaces
+    after: 'iface {{ ansible_default_ipv4.interface }} inet static'
+    regexp: '^(\s+)gateway\s+\S+$'
+    replace: '\g<1>gateway {{ ansible_default_ipv4.gateway }}'
+  when:
+    - netplan_config_files.matched == 0
+    - ifupdown_static
 
 - name: Apply the new networking configuration (ifupdown)
   delegate_to: "{{ server_ipv4 }}"

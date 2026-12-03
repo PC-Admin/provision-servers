@@ -2,7 +2,7 @@
 
 # Uploads are human-only. The agent@pve token can't upload images (no Datastore.AllocateTemplate),
 # so this logs in with your own Proxmox username and password instead. See docs/proxmox_cloud_images.md
-- name: Upload the custom cloud images to each hosts Proxmox node, logging in with your Proxmox username and password
+- name: Upload the custom images to each hosts Proxmox node, logging in with your Proxmox username and password
   hosts: testing_servers
   gather_facts: false
 
@@ -49,14 +49,17 @@
 
     # Skipped when a file with that name is already on the storage, the name carries the upstream build ID.
     # Everything comes from hostvars[item], as the host running it may not be a Proxmox host.
+    # ISOs go to the same storage as ISO image content, which needs that content type enabled too.
     - name: Upload each hosts custom image to its Proxmox nodes import storage (sequentially)
       delegate_to: localhost
+      vars:
+        image_file: "{{ hostvars[item].proxmox_image_files[hostvars[item].proxmox_image] }}"
       community.proxmox.proxmox_template:
         api_host: "{{ hostvars[item].proxmox_host }}"
         node: "{{ hostvars[item].proxmox_node }}"
         storage: "{{ hostvars[item].proxmox_import_storage }}"
-        content_type: import
-        src: "{{ playbook_dir }}/images/{{ hostvars[item].proxmox_image_files[hostvars[item].proxmox_image] }}"
+        content_type: "{{ 'iso' if image_file.endswith('.iso') else 'import' }}"
+        src: "{{ playbook_dir }}/images/{{ image_file }}"
         timeout: 900
       when: hostvars[item].spawn_on_proxmox | default(false) | bool
       loop: "{{ ansible_play_hosts }}"
