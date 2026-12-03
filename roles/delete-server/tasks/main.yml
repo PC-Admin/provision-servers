@@ -8,6 +8,12 @@
       - spawn_on_digitalocean | type_debug == 'bool'
     fail_msg: "spawn_on_proxmox and spawn_on_digitalocean must be true or false, see the upgrade notes in CHANGELOG.md"
 
+- name: Check spawn_on_proxmox_type is vm or lxc
+  assert:
+    that:
+      - spawn_on_proxmox_type in ['vm', 'lxc']
+    fail_msg: "spawn_on_proxmox_type must be vm or lxc"
+
 # Fail before deleting the server, instead of leaving its DNS records behind
 - name: Check there's a Cloudflare API token for the host's zone
   assert:
@@ -24,7 +30,11 @@
 
 # Delete Proxmox VM:
 - import_tasks: "{{ role_path }}/tasks/delete_proxmox_vm.yml"
-  when: spawn_on_proxmox | bool
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'vm' )
+
+# Delete Proxmox LXC container:
+- import_tasks: "{{ role_path }}/tasks/delete_proxmox_lxc.yml"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
 
 # Delete CloudFlare DNS Record:
 - import_tasks: "{{ role_path }}/tasks/delete_cloudflare_dns.yml"

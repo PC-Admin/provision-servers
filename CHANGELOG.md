@@ -4,6 +4,33 @@
 All notable changes to this project are listed here.
 
 
+## 2026-12-03 (LXC containers)
+
+spawn.yml and remove.yml can now create and delete Proxmox LXC containers as well as VMs, with Debian 13 or Ubuntu 26.04. Set `spawn_on_proxmox_type: lxc` on a host to make it a container. See [docs/proxmox_lxc_containers.md](docs/proxmox_lxc_containers.md).
+
+### Upgrade notes
+
+- Existing hosts don't change: `spawn_on_proxmox_type` defaults to `vm`.
+- Before creating containers, enable the 'Container' content type on `proxmox_storage` and 'Container template' on `proxmox_import_storage`, then download their templates with upload-images.yml. The `agent@pve` token needs no new privileges. See [docs/proxmox_lxc_containers.md](docs/proxmox_lxc_containers.md#one-time-proxmox-setup).
+
+### Added
+
+- The `spawn_on_proxmox_type` variable, `vm` (the default) or `lxc`. spawn.yml and remove.yml fail on any other value.
+- LXC containers, created unprivileged with nesting enabled from Proxmox's `debian-13-standard` and `ubuntu-26.04-standard` templates, in `proxmox_pool`. They use the same host variables as VMs, see the doc for the differences.
+- Their SSH host key is scanned over the network, and only added to known_hosts if it matches a fingerprint Proxmox logged when it created the container. On re-runs it must match the key known_hosts already has for the container instead.
+- remove.yml shuts containers down and deletes them through the Proxmox API, without connecting to them over SSH.
+- The LXC template pins (`LXC_TEMPLATES`) and `--list-lxc` in `./image-creator.py`.
+- upload-images.yml has each container's node download its LXC template from the Proxmox appliance index.
+- [docs/proxmox_lxc_containers.md](docs/proxmox_lxc_containers.md).
+- Two demo inventory examples for LXC containers, `dns01.testing.org` (Debian 13) and `dns02.testing.org` (Ubuntu 26.04).
+
+### Changed
+
+- The run_once VM tasks in spawn.yml skip containers, so a play can mix VMs and containers in any order.
+- The config-changes role also checks containers for changes that need a restart.
+- setup-server restarts SSH after changing its config, instead of reloading it. A reload makes a socket-activated sshd (as in the Debian LXC template) exit with an error. Open SSH sessions survive the restart.
+
+
 ## 2026-12-02 (agent API token)
 
 spawn.yml and remove.yml can now run with a Proxmox API token that only covers one pool of VMs. VMs outside the pool are invisible to it, so remove.yml can't delete them. It still shuts them down over SSH first though, see the roadmap.

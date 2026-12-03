@@ -3,3 +3,5 @@
 matrix.testing.org ansible_ssh_user=root
 pg01.testing.org ansible_ssh_user=root
 pg02.testing.org ansible_ssh_user=root
+dns01.testing.org ansible_ssh_user=root
+dns02.testing.org ansible_ssh_user=root

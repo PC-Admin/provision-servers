@@ -1,9 +1,10 @@
 ---
 
+# LXC containers are under /lxc/ instead of /qemu/. hostvars[item] doesn't include role defaults, hence the | default('vm')
 - name: Fetch current configuration
   delegate_to: localhost
   uri:
-    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/qemu/{{ hostvars[item].vmid }}/config"
+    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/{{ 'lxc' if hostvars[item].spawn_on_proxmox_type | default('vm') == 'lxc' else 'qemu' }}/{{ hostvars[item].vmid }}/config"
     headers:
       Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
     validate_certs: no
@@ -14,7 +15,7 @@
 - name: Fetch next boot configuration
   delegate_to: localhost
   uri:
-    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/qemu/{{ hostvars[item].vmid }}/pending"
+    url: "https://{{ hostvars[item].proxmox_host }}:8006/api2/json/nodes/{{ hostvars[item].proxmox_node }}/{{ 'lxc' if hostvars[item].spawn_on_proxmox_type | default('vm') == 'lxc' else 'qemu' }}/{{ hostvars[item].vmid }}/pending"
     headers:
       Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
     validate_certs: no
@@ -36,9 +37,10 @@
   register: configs_diff_results
   run_once: true
 
+# A container's config has its name in hostname instead of name
 - name: Extract VM names and VMIDs of differing configurations
   set_fact:
-    vms_with_diff_configs: "{{ vms_with_diff_configs | default([]) + [{ 'vmid': item.item[0].url | regex_search('/qemu/(\\d+)/config', '\\1'), 'name': item.item[0].json.data.name }] }}"
+    vms_with_diff_configs: "{{ vms_with_diff_configs | default([]) + [{ 'vmid': item.item[0].url | regex_search('/(?:qemu|lxc)/(\\d+)/config', '\\1'), 'name': item.item[0].json.data.name | default(item.item[0].json.data.hostname) }] }}"
   loop: "{{ configs_diff_results.results }}"
   when: item.ansible_facts.configs_differ
   run_once: true

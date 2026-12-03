@@ -1,0 +1,53 @@
+---
+
+# Only finds containers (type: lxc) the API token can see, so a VM or a container outside its pool with
+# the same name is left alone. Unlike delete_proxmox_vm.yml nothing connects to the server over SSH.
+- name: Look up the Proxmox container by name
+  delegate_to: localhost
+  community.proxmox.proxmox_vm_info:
+    api_host: "{{ proxmox_host }}"
+    node: "{{ proxmox_node }}"
+    type: lxc
+    name: "{{ server_url }}"
+  register: old_lxc_info
+
+- name: Check only one Proxmox container has this name
+  assert:
+    that:
+      - old_lxc_info.proxmox_vms | length <= 1
+    fail_msg: "{{ old_lxc_info.proxmox_vms | length }} containers on {{ proxmox_node }} are named {{ server_url }} (VMIDs {{ old_lxc_info.proxmox_vms | map(attribute='vmid') | join(', ') }}), delete the right one yourself"
+
+- name: Notify that the container does not exist
+  debug:
+    msg: "There's no container named {{ server_url }} on {{ proxmox_node }} that this API token can see, so nothing was deleted."
+  when: old_lxc_info.proxmox_vms | length == 0
+
+# A clean shutdown through the Proxmox API, which force stops it if it hasn't shut down after 60 seconds
+- name: Shut down the Proxmox container
+  delegate_to: localhost
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_host }}"
+    vmid: "{{ old_lxc_info.proxmox_vms[0].vmid }}"
+    node: "{{ proxmox_node }}"
+    force: true
+    state: stopped
+    timeout: 180
+  when: old_lxc_info.proxmox_vms | length == 1
+
+# The module only reports a container it didn't delete (e.g. still running) in msg, hence the failed_when
+- name: Delete the Proxmox container
+  delegate_to: localhost
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_host }}"
+    vmid: "{{ old_lxc_info.proxmox_vms[0].vmid }}"
+    node: "{{ proxmox_node }}"
+    state: absent
+    timeout: 180
+  when: old_lxc_info.proxmox_vms | length == 1
+  failed_when: not old_lxc_info_2.changed
+  register: old_lxc_info_2
+
+- name: Print the result of deleting the Proxmox container
+  debug:
+    msg: "{{ old_lxc_info_2.msg }}"
+  when: old_lxc_info.proxmox_vms | length == 1

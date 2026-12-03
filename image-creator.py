@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Build the custom cloud images that spawn.yml uploads to Proxmox.
+"""Build the custom cloud images that spawn.yml creates Proxmox VMs from.
 
 Downloads each pinned official cloud image into ./images/, verifies it, then saves a
 compressed copy with qemu-guest-agent installed as ./images/<download>-custom.qcow2.
 The download itself is never modified. Steps that are already done are skipped.
 
+Also pins the Proxmox LXC templates for containers. Those aren't built here, each
+Proxmox node downloads them itself (upload-images.yml).
+
 Usage:
   ./image-creator.py              build every image
   ./image-creator.py debian-13    build only the images named
   ./image-creator.py --list       print {key: custom filename} as JSON (used by spawn.yml and upload-images.yml)
+  ./image-creator.py --list-lxc   print {key: LXC template filename} as JSON (used by spawn.yml and upload-images.yml)
 """
 
 import argparse
@@ -39,6 +43,14 @@ IMAGES = {
         "signature": "SHA256SUMS.gpg",
         "keyring": "/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg",
     },
+}
+
+# Pinned Proxmox LXC templates, with the same keys as IMAGES. Each node downloads them from the
+# Proxmox appliance index, which checks them against its signed checksums. To update one, change
+# it to the newer filename listed by `pveam available --section system` or the node's Templates button.
+LXC_TEMPLATES = {
+    "debian-13": "debian-13-standard_13.6-1_amd64.tar.zst",
+    "ubuntu-26.04": "ubuntu-26.04-standard_26.04-1_amd64.tar.zst",
 }
 
 IMAGES_DIR = Path(__file__).resolve().parent / "images"
@@ -197,10 +209,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("keys", nargs="*", metavar="KEY", help=f"images to build: {', '.join(IMAGES)} (default: all)")
     parser.add_argument("--list", action="store_true", help="print {key: custom filename} as JSON and exit")
+    parser.add_argument("--list-lxc", action="store_true", help="print {key: LXC template filename} as JSON and exit")
     args = parser.parse_args()
 
     if args.list:
         print(json.dumps({key: custom_name(image) for key, image in IMAGES.items()}))
+        return
+
+    if args.list_lxc:
+        print(json.dumps(LXC_TEMPLATES))
         return
 
     unknown = [key for key in args.keys if key not in IMAGES]

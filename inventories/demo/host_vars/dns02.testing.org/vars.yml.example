@@ -1,0 +1,109 @@
+
+# DigitalOcean Regions:
+# New York City (USA) = nyc1, nyc3
+# San Francisco (USA) = sfo3
+# Amsterdam (NLD) = ams3
+# Frankfurt (DEU) = fra1
+# Singapore (SGP) = sgp1
+# London (GBR) = lon1
+# Toronto (CAN) = tor1
+# Balgalore (IND) = blr1
+
+# DigitalOcean Droplet Sizes:
+# s-1vcpu-2gb
+# s-2vcpu-4gb
+# s-4vcpu-8gb
+# s-8vcpu-16gb
+# so-8vcpu-64gb
+# so-16vcpu-128gb
+# so-24vcpu-192gb
+# so-32vcpu-256gb
+
+# DigitalOcean Images:
+# Debian	12 x64	debian-12-x64
+# Ubuntu	22.04 (LTS) x64	ubuntu-22-04-x64
+
+# Proxmox Provisioning Modes (spawn_on_proxmox):
+# true  = Create a VM or LXC container (spawn_on_proxmox_type) from proxmox_image (debian-13 or ubuntu-26.04)
+# false = Don't spawn on Proxmox
+
+# Proxmox Guest Types (spawn_on_proxmox_type):
+# vm  = A VM from a custom cloud image, see docs/proxmox_cloud_images.md [DEFAULT]
+# lxc = An LXC container from a Proxmox LXC template, see docs/proxmox_lxc_containers.md
+
+# Server Settings
+server_url: dns02.testing.org
+server_subdomains: [ 'dns02' ]
+enable_swap: true
+swap_size: "512M"  # in a container this is its swap setting, it has no swapfile
+ssh_key_file_public: ~/.ssh/somekey_ed25519.pub
+ssh_key_file_private: ~/.ssh/somekey_ed25519
+ssh_allow_password_login: false  # true allows SSH logins with a password
+nameserver_primary: "1.1.1.1"
+nameserver_fallback: "1.0.0.1"
+
+# Proxmox Settings
+spawn_on_proxmox: true
+spawn_on_proxmox_type: lxc
+proxmox_host: "10.1.1.50"
+proxmox_node: "proxmox-host"
+proxmox_image: "ubuntu-26.04"
+proxmox_import_storage: "Storage Name"  # needs the 'Container template' content type, see docs/proxmox_lxc_containers.md
+proxmox_root_disk_size: 8
+proxmox_storage: "Storage Name"  # needs the 'Container' content type
+proxmox_kvm_cores: 1  # cores and memory also apply to containers, without them it can use all of the node's cores
+proxmox_kvm_memory: 512
+### proxmox_kvm_balloon and proxmox_kvm_shares are ignored in containers, and proxmox_extra_disks fails on them
+
+# DigitalOcean Settings
+spawn_on_digitalocean: false
+do_droplet_region: blr1
+new_slug_size: "s-2vcpu-4gb"
+do_image: "debian-12-x64"
+
+# Static IP Settings
+set_static_ip: true
+static_ipv4_with_mask: "10.1.1.24/16"
+
+# Cloudflare Settings
+cloudflare_dns: true
+cloudflare_zone_name: testing.org
+
+# UFW Settings
+ufw_enabled: true
+ufw_allow_dict:
+  - { rule: 'allow', port: 22, proto: 'tcp', from_ip: 10.24.0.0/16, insert_relative_to: 'first-ipv4' }
+  - { rule: 'allow', port: 53, proto: 'tcp', from_ip: 'any', insert_relative_to: 'last-ipv4' }
+  - { rule: 'allow', port: 53, proto: 'udp', from_ip: 'any', insert_relative_to: 'last-ipv4' }
+
+#item.rule:
+#  - "allow" [DEFAULT]
+#  - "deny"
+#  - "limit"
+#  - "reject"
+
+# TCP/IP protocol. Choices:
+#item.proto:
+#  - "any" [DEFAULT]
+#  - "tcp"
+#  - "udp"
+#  - "ipv6"
+#  - "esp"
+#  - "ah"
+#  - "gre"
+#  - "igmp"
+
+#item.direction:
+#  - "in" [DEFAULT]
+#  - "incoming"
+#  - "out"
+#  - "outgoing"
+#  - "routed"
+
+#item.insert_relative_to:
+# Allows to interpret the index in insert relative to a position.
+# zero interprets the rule number as an absolute index (i.e. 1 is the first rule). [DEFAULT]
+# first-ipv4 interprets the rule number relative to the index of the first IPv4 rule, or relative to the position where the first IPv4 rule would be if there is currently none.
+# last-ipv4 interprets the rule number relative to the index of the last IPv4 rule, or relative to the position where the last IPv4 rule would be if there is currently none.
+# first-ipv6 interprets the rule number relative to the index of the first IPv6 rule, or relative to the position where the first IPv6 rule would be if there is currently none.
+# last-ipv6 interprets the rule number relative to the index of the last IPv6 rule, or relative to the position where the last IPv6 rule would be if there is currently none.

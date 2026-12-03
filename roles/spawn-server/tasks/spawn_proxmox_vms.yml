@@ -1,5 +1,8 @@
 ---
 
+# The run_once tasks below loop over every host, and skip the LXC containers (spawn_proxmox_lxc.yml) themselves.
+# hostvars[item] doesn't include role defaults, hence the | default('vm').
+
 # The root disk is imported from the custom image in one create call, cloud-init then sets the root SSH key and hostname
 - name: Create a new VM from the custom cloud image for each host (sequentially)
   delegate_to: localhost
@@ -32,7 +35,7 @@
     ciupgrade: false  # setup-server upgrades the packages anyway
     state: present
     timeout: 300
-  when: hostvars[item].spawn_on_proxmox | bool
+  when: ( hostvars[item].spawn_on_proxmox | bool ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'vm' )
   loop: "{{ ansible_play_hosts }}"
   loop_control:
     pause: 1
@@ -58,7 +61,7 @@
     disk: scsi0
     size: "{{ proxmox_root_disk_size }}G"
     state: resized
-  when: vm_created | bool
+  when: ( spawn_on_proxmox_type == 'vm' ) and ( vm_created | bool )
 
 - name: Set VM cores/memory/balloon/shares via the Proxmox API
   delegate_to: localhost
@@ -75,7 +78,7 @@
       shares: "{{ hostvars[item].proxmox_kvm_shares | default(omit) }}"
     validate_certs: no  # set this to yes in a production environment if you have valid SSL certs
   register: api_response
-  when: ( hostvars[item].proxmox_kvm_cores is defined ) and ( hostvars[item].spawn_on_proxmox | bool )
+  when: ( hostvars[item].proxmox_kvm_cores is defined ) and ( hostvars[item].spawn_on_proxmox | bool ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'vm' )
   loop: "{{ ansible_play_hosts }}"
   loop_control:
     pause: 1
@@ -99,7 +102,7 @@
     node: "{{ hostvars[item].proxmox_node }}"
     state: started
   with_items: "{{ ansible_play_hosts }}"
-  when: hostvars[item].vmid is defined
+  when: ( hostvars[item].vmid is defined ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'vm' )
   run_once: true
 
 # The API returns a 500 error until the guest agent is running
@@ -110,7 +113,7 @@
     headers:
       Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
     validate_certs: no
-  when: hostvars[item].vmid is defined
+  when: ( hostvars[item].vmid is defined ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'vm' )
   loop: "{{ ansible_play_hosts }}"
   until:
     - guest_network.status == 200

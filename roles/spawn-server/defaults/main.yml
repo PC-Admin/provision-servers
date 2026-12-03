@@ -2,3 +2,7 @@
 ssh_key_id_array: []
 server_ipv4: ''
 server_ipv6: ''
+
+# What spawn_on_proxmox creates: vm (a QEMU VM) or lxc (an LXC container). Tasks that loop over
+# hostvars[item] don't see role defaults, so they repeat this default with | default('vm')
+spawn_on_proxmox_type: vm
