@@ -110,3 +110,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Check for reused/orphaned VMIDs on Proxmox with a separate script in ./scripts/. Reused VM IDs are a hole. A VM created with ID N can attach any leftover vm-N-disk-* volume and restore old backups for ID N, with no storage permission at all. This affects the orphaned disks of VM IDs 102/104/106/107/116/114. We need a way of examining these easily, perhaps through the proxmox api?
 
 - Run the agent as its own Unix user. Keep it out of lxd, sudo and adm, and don't give it gid 1000. It gets its own ssh-agent holding only a dedicated ssh key, its own services-only tokens and its own repo clone. A side effect is that it can't trigger touch prompts on the admin's security keys.
+
+- Cleanup known hosts when deleting servers
+
+- Batch testing for playbook changes

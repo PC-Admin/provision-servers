@@ -40,6 +40,8 @@
     state: restarted
   when: sshd_config.changed
 
+# Not in LXC containers: Proxmox writes their /etc/resolv.conf from the container's nameserver setting at every start,
+# so systemd-resolved settings would make no difference, see docs/proxmox_lxc_containers.md
 - name: Install systemd-resolved on Debian 12/13 hosts
   delegate_to: "{{ server_ipv4_final }}"
   become: true
@@ -47,7 +49,9 @@
     pkg:
      - systemd-resolved
   register: apt_status
-  when: ansible_facts['distribution_release'] in ['bookworm', 'trixie']
+  when:
+    - ansible_facts['distribution_release'] in ['bookworm', 'trixie']
+    - not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )
   until: apt_status is success
   delay: 6
   retries: 10
@@ -60,7 +64,10 @@
     regexp: '^#?DNS=.*$'
     replace: 'DNS={{ nameserver_primary | default("1.1.1.1") }}'
     backup: yes
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] ) and ( nameserver_primary is defined )
+  when:
+    - ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie']
+    - nameserver_primary is defined
+    - not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )
 
 - name: Configure DNS, set fallback nameserver if defined (using /etc/resolved.conf)
   delegate_to: "{{ server_ipv4_final }}"
@@ -70,7 +77,10 @@
     regexp: '^#?FallbackDNS=.*$'
     replace: 'FallbackDNS={{ nameserver_fallback | default("1.0.0.1") }}'
     backup: yes
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] ) and ( nameserver_fallback is defined )
+  when:
+    - ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie']
+    - nameserver_fallback is defined
+    - not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )
 
 - name: Configure DNS, restart the systemd-resolved service
   delegate_to: "{{ server_ipv4_final }}"
@@ -78,7 +88,9 @@
   ansible.builtin.systemd:
     state: restarted
     name: systemd-resolved.service
-  when: ( ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie'] )
+  when:
+    - ansible_facts['distribution_release'] in ['jammy', 'resolute', 'bookworm', 'trixie']
+    - not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )
   ignore_errors: true
 
 - name: Update repositories

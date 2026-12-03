@@ -16,7 +16,10 @@ How it works:
 - upload-images.yml has each container's node download its template from the Proxmox appliance index into `proxmox_import_storage`, like `pveam download`. The node checks it against the index's checksum. spawn.yml never downloads templates, it stops on any container whose template isn't on its node yet.
 - spawn.yml creates each container in `proxmox_pool`, unprivileged and with nesting enabled, like the Proxmox UI does by default (Proxmox warns that systemd in newer distributions like Debian 13 and Ubuntu 26.04 may need nesting), then starts it. Proxmox adds your SSH key (`ssh_key_file_public`) to root, and generates new SSH host keys for it.
 - The playbook finds each container's IP address with the container's `interfaces` API call, no guest agent needed.
-- Containers have no guest agent to read the SSH host key with, so the playbook scans it over the network (`ssh-keyscan`). It only adds the key to known_hosts if it matches a fingerprint in the log of the container's create task, where Proxmox printed them as it generated the keys. A host key that doesn't match stops the playbook.
+- Containers have no guest agent to read the SSH host key with, so the playbook scans it over the network (`ssh-keyscan`), and checks it before it changes known_hosts:
+  - For a new container, the key must match a fingerprint in the log of the container's create task, where Proxmox printed them as it generated the keys.
+  - On a re-run, the key must match the one known_hosts already has for `server_url`, as the create task may be gone by then (e.g. the container moved to another node, or the API token was replaced). If known_hosts has no key for it, the create task is checked instead.
+  - A host key that doesn't match stops the playbook for that host, and leaves known_hosts as it was.
 - remove.yml shuts each container down through the Proxmox API and deletes it. Unlike for VMs, nothing connects to the container over SSH. It only finds containers the token can see, so a VM, or a container outside the pool, with the same name is left alone.
 
 
@@ -41,7 +44,7 @@ Re-running spawn.yml leaves existing containers alone, apart from their cores, m
 
 Proxmox writes a container's network config (`/etc/network/interfaces` on Debian, `/etc/systemd/network/eth0.network` on Ubuntu) from the container's settings every time it starts, so a static IP set inside the container wouldn't last. Instead the container first gets an IP over DHCP, then setup-server puts `static_ipv4_with_mask` and the gateway it got from DHCP in the container's `net0`, and restarts it (a few seconds). The same goes for `/etc/hostname`, `/etc/hosts` and `/etc/resolv.conf`.
 
-So `/etc/resolv.conf` lists `nameserver_primary` and `nameserver_fallback` directly, and the DNS search domain of the Proxmox node. It doesn't point at systemd-resolved like on a VM, so setup-server's systemd-resolved settings make no difference in a container.
+So `/etc/resolv.conf` lists `nameserver_primary` and `nameserver_fallback` directly, and the DNS search domain of the Proxmox node. It doesn't point at systemd-resolved like on a VM, so setup-server leaves systemd-resolved alone in containers, and doesn't install it on Debian.
 
 
 ## One-Time Proxmox Setup

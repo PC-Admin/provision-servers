@@ -17,7 +17,7 @@ spawn.yml and remove.yml can now create and delete Proxmox LXC containers as wel
 
 - The `spawn_on_proxmox_type` variable, `vm` (the default) or `lxc`. spawn.yml and remove.yml fail on any other value.
 - LXC containers, created unprivileged with nesting enabled from Proxmox's `debian-13-standard` and `ubuntu-26.04-standard` templates, in `proxmox_pool`. They use the same host variables as VMs, see the doc for the differences.
-- Their SSH host key is scanned over the network, and only added to known_hosts if it matches a fingerprint Proxmox logged when it created the container.
+- Their SSH host key is scanned over the network, and only added to known_hosts if it matches a fingerprint Proxmox logged when it created the container. On re-runs it must match the key known_hosts already has for the container instead.
 - remove.yml shuts containers down and deletes them through the Proxmox API, without connecting to them over SSH.
 - The LXC template pins (`LXC_TEMPLATES`) and `--list-lxc` in `./image-creator.py`.
 - upload-images.yml has each container's node download its LXC template from the Proxmox appliance index.

@@ -33,9 +33,11 @@
   throttle: 1
   register: new_lxc_info
 
-- name: Record the VMID of each container
+# lxc_created tells add_known_hosts.yml how to check the container's host key
+- name: Record the VMID of each container, and whether it was just created
   set_fact:
     vmid: "{{ new_lxc_info.vmid }}"
+    lxc_created: "{{ new_lxc_info.changed }}"
 
 # The create above leaves existing containers alone, so this applies changed sizes to them (Proxmox applies them straight away)
 - name: Set container cores/memory/swap via the Proxmox API
