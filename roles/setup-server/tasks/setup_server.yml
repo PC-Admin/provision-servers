@@ -1,5 +1,18 @@
 ---
 
+# The Debian LXC template has no sudo, which the become tasks need. This connects as root, so it doesn't need become itself
+- name: Install sudo in LXC containers
+  delegate_to: "{{ server_ipv4_final }}"
+  apt:
+    pkg:
+      - sudo
+    update_cache: true
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+  until: apt_status is success
+  delay: 6
+  retries: 10
+  register: apt_status
+
 - name: Set server hostname to the Server URL subdomain
   delegate_to: "{{ server_ipv4_final }}"
   become: true
@@ -17,12 +30,14 @@
     mode: '0644'
   register: sshd_config
 
-- name: Reload SSH to apply the new config
+# Restarted, not reloaded: a socket activated sshd (the Debian LXC template) tries to bind port 22 again on a
+# reload, which ssh.socket still holds, and exits. Open sessions survive a restart (KillMode=process)
+- name: Restart SSH to apply the new config
   delegate_to: "{{ server_ipv4_final }}"
   become: true
   ansible.builtin.systemd:
     name: ssh
-    state: reloaded
+    state: restarted
   when: sshd_config.changed
 
 - name: Install systemd-resolved on Debian 12/13 hosts

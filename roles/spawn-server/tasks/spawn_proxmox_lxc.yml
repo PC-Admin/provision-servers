@@ -1,0 +1,88 @@
+---
+
+# Every task here runs per host, none run_once: a run_once task's condition is only checked on the first
+# host, so a VM or droplet listed first would make it skip every container.
+
+# Unprivileged with nesting=1, like the Proxmox UI by default. The agent@pve token can't create privileged
+# containers anyway, and Proxmox warns that newer systemd versions (Debian 13, Ubuntu 26.04) may need nesting.
+# One host at a time (throttle), so each new container gets its own VMID.
+# Proxmox adds the SSH key to root and generates new SSH host keys, add_known_hosts.yml checks those.
+- name: Create a new LXC container from the LXC template for each host (sequentially)
+  delegate_to: localhost
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_host }}"
+    hostname: "{{ inventory_hostname }}"
+    node: "{{ proxmox_node }}"
+    pool: "{{ proxmox_pool | default(omit, true) }}"  # the agent@pve token can only create containers in its pool
+    ostemplate: "{{ proxmox_import_storage }}:vztmpl/{{ proxmox_lxc_templates[proxmox_image] }}"
+    storage: "{{ proxmox_storage }}"
+    disk: "{{ proxmox_storage }}:{{ proxmox_root_disk_size }}"
+    cores: "{{ proxmox_kvm_cores | default(omit) }}"
+    memory: "{{ proxmox_kvm_memory | default(omit) }}"
+    swap: "{{ ( swap_size | human_to_bytes / 1048576 ) | int if enable_swap | bool else 0 }}"  # a container can't enable a swapfile itself
+    unprivileged: true
+    features:
+      - nesting=1
+    netif:
+      net0: "name=eth0,bridge=vmbr0,firewall=1,ip=dhcp"
+    nameserver: "{{ ( nameserver_primary | default('') ~ ' ' ~ nameserver_fallback | default('') ) | trim | default(omit, true) }}"  # Proxmox writes /etc/resolv.conf from this at every start
+    pubkey: "{{ lookup('file', ssh_key_file_public) }}"
+    update: false  # an update would put net0 back to DHCP after setup-server sets the static IP
+    state: present
+    timeout: 300
+  throttle: 1
+  register: new_lxc_info
+
+- name: Record the VMID of each container
+  set_fact:
+    vmid: "{{ new_lxc_info.vmid }}"
+
+# The create above leaves existing containers alone, so this applies changed sizes to them (Proxmox applies them straight away)
+- name: Set container cores/memory/swap via the Proxmox API
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/lxc/{{ vmid }}/config"
+    method: PUT
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    body_format: form-urlencoded
+    body:
+      cores: "{{ proxmox_kvm_cores | default(omit) }}"
+      memory: "{{ proxmox_kvm_memory | default(omit) }}"
+      swap: "{{ ( swap_size | human_to_bytes / 1048576 ) | int if enable_swap | bool else 0 }}"
+    validate_certs: no  # set this to yes in a production environment if you have valid SSL certs
+
+- name: Start the new Proxmox containers
+  delegate_to: localhost
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_host }}"
+    vmid: "{{ vmid }}"
+    node: "{{ proxmox_node }}"
+    state: started
+    timeout: 120
+
+# Proxmox reads the addresses from inside the container's network namespace, no guest agent needed.
+# Containers report 'inet'/'inet6' where the QEMU guest agent reports 'ipv4'/'ipv6'.
+- name: Probe the Proxmox API for each containers network details for up to 180 seconds
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/lxc/{{ vmid }}/interfaces"
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    validate_certs: no
+  until:
+    - lxc_network.status == 200
+    - lxc_network.json.data | default([], true) | rejectattr('name', '==', 'lo') | map(attribute='ip-addresses', default=[]) | flatten | selectattr('ip-address-type', '==', 'inet') | list | length > 0
+  delay: 5
+  retries: 36
+  ignore_errors: true
+  register: lxc_network
+
+# server_ipv4 is the first IPv4 address on a non-loopback interface, server_ipv6 the first non-link-local IPv6 address
+- name: For each container, define a server_ipv4 and server_ipv6 variable
+  vars:
+    addresses: "{{ lxc_network.json.data | default([], true) | rejectattr('name', '==', 'lo') | map(attribute='ip-addresses', default=[]) | flatten }}"
+  set_fact:
+    server_ipv4: "{{ addresses | selectattr('ip-address-type', '==', 'inet') | map(attribute='ip-address') | first | default('') }}"
+    server_ipv6: "{{ addresses | selectattr('ip-address-type', '==', 'inet6') | rejectattr('ip-address', 'match', 'fe80:') | map(attribute='ip-address') | first | default('') }}"
+  when: lxc_network.status | default(0) == 200

@@ -38,7 +38,7 @@
     headers:
       Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
     validate_certs: no
-  when: spawn_on_proxmox | bool
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'vm' )
   until: proxmox_host_key.status == 200
   delay: 5
   retries: 30
@@ -47,7 +47,75 @@
 - name: Record the host key of any Proxmox VMs into a variable
   set_fact:
     host_key: "{{ proxmox_host_key.json.data.content | trim }}"
-  when: spawn_on_proxmox | bool
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'vm' )
+
+# Containers have no guest agent to read the key file with, so their key is scanned over the network instead.
+# It's only trusted if it matches a fingerprint Proxmox logged when it generated the container's host keys,
+# in the log of the container's create task, which this token can read as it started that task.
+- name: Find the create task of any Proxmox containers
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/tasks?vmid={{ vmid }}&typefilter=vzcreate&source=all"
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    validate_certs: no
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+  register: lxc_create_tasks
+
+- name: Check the create task of any Proxmox containers was found
+  assert:
+    that:
+      - lxc_create_tasks.json.data | length > 0
+    fail_msg: "Proxmox has no create task for container {{ vmid }} on {{ proxmox_node }} that this API token started, so its SSH host key can't be checked. Was it created by someone else?"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+
+# The newest one, VMIDs get reused
+- name: Read the log of the create task of any Proxmox containers
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/tasks/{{ ( lxc_create_tasks.json.data | sort(attribute='starttime') | last ).upid | urlencode }}/log?limit=1000"
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    validate_certs: no
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+  register: lxc_create_log
+
+# Polled because the container's SSH server may not be up yet. Newer ssh-keyscan also prints a
+# "# <ip>:22 <banner>" comment line on stdout, the key is the line that isn't a comment
+- name: Scan the ed25519 host key of any Proxmox containers
+  delegate_to: localhost
+  command: "ssh-keyscan -t ed25519 {{ server_ipv4 }}"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+  until: lxc_keyscan.stdout_lines | reject('match', '#') | list | length > 0
+  delay: 5
+  retries: 24
+  changed_when: false
+  register: lxc_keyscan
+
+- name: Collect the fingerprint of the scanned host key of any Proxmox containers
+  delegate_to: localhost
+  command: ssh-keygen -l -E sha256 -f -
+  args:
+    stdin: "{{ lxc_keyscan.stdout }}"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+  changed_when: false
+  register: lxc_keyscan_fingerprint
+
+# Proxmox logs a "done: SHA256:<fingerprint> root@<hostname>" line for each host key it generates
+- name: Check the scanned host key of any Proxmox containers is one Proxmox generated for it
+  vars:
+    scanned_fingerprint: "{{ lxc_keyscan_fingerprint.stdout.split()[1] }}"
+    logged_fingerprints: "{{ lxc_create_log.json.data | map(attribute='t') | select('match', '^done: SHA256:') | map('regex_replace', '^done: (SHA256:\\S+).*$', '\\1') | list }}"
+  assert:
+    that:
+      - scanned_fingerprint in logged_fingerprints
+    fail_msg: "The SSH host key at {{ server_ipv4 }} ({{ scanned_fingerprint }}) isn't one Proxmox generated for container {{ vmid }} ({{ logged_fingerprints | join(', ') }}). Don't trust that IP until you know why."
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+
+- name: Record the host key of any Proxmox containers into a variable
+  set_fact:
+    host_key: "{{ ( lxc_keyscan.stdout_lines | reject('match', '#') | first ).split()[1:3] | join(' ') }}"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
 
 - name: Collect the ed25519 host key of any DigitalOcean droplets
   delegate_to: localhost

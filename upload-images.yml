@@ -1,8 +1,8 @@
 ---
 
-# Uploads are human-only. The agent@pve token can't upload images (no Datastore.AllocateTemplate),
-# so this logs in with your own Proxmox username and password instead. See docs/proxmox_cloud_images.md
-- name: Upload the custom cloud images to each hosts Proxmox node, logging in with your Proxmox username and password
+# Uploads are human-only. The agent@pve token can't upload images or download LXC templates (no Datastore.AllocateTemplate),
+# so this logs in with your own Proxmox username and password instead. See docs/proxmox_cloud_images.md and docs/proxmox_lxc_containers.md
+- name: Upload the custom cloud images and download the LXC templates to each hosts Proxmox node, logging in with your Proxmox username and password
   hosts: testing_servers
   gather_facts: false
 
@@ -34,9 +34,17 @@
       run_once: true
 
     # Hosts without spawn_on_proxmox (e.g. ones with no host_vars yet) are skipped, not failed
-    - name: Collect the custom image filenames from image-creator.py
+    - name: Collect the custom image and LXC template filenames from image-creator.py
       set_fact:
         proxmox_image_files: "{{ lookup('pipe', playbook_dir ~ '/image-creator.py --list') | from_json }}"
+        proxmox_lxc_templates: "{{ lookup('pipe', playbook_dir ~ '/image-creator.py --list-lxc') | from_json }}"
+      when: spawn_on_proxmox | default(false) | bool
+
+    - name: Check each hosts spawn_on_proxmox_type is vm or lxc
+      assert:
+        that:
+          - spawn_on_proxmox_type | default('vm') in ['vm', 'lxc']
+        fail_msg: "spawn_on_proxmox_type must be vm or lxc"
       when: spawn_on_proxmox | default(false) | bool
 
     - name: Check each hosts proxmox_image has been built
@@ -45,7 +53,15 @@
           - proxmox_image in proxmox_image_files
           - ( playbook_dir ~ '/images/' ~ proxmox_image_files[proxmox_image] ) is file
         fail_msg: "proxmox_image must be one of {{ proxmox_image_files.keys() | join(', ') }}, and its image must be built, run ./image-creator.py"
-      when: spawn_on_proxmox | default(false) | bool
+      when: ( spawn_on_proxmox | default(false) | bool ) and ( spawn_on_proxmox_type | default('vm') == 'vm' )
+
+    # LXC templates aren't built, each node downloads its own copy
+    - name: Check each containers proxmox_image has an LXC template
+      assert:
+        that:
+          - proxmox_image in proxmox_lxc_templates
+        fail_msg: "proxmox_image must be one of {{ proxmox_lxc_templates.keys() | join(', ') }}"
+      when: ( spawn_on_proxmox | default(false) | bool ) and ( spawn_on_proxmox_type | default('vm') == 'lxc' )
 
     # Skipped when a file with that name is already on the storage, the name carries the upstream build ID.
     # Everything comes from hostvars[item], as the host running it may not be a Proxmox host.
@@ -58,13 +74,34 @@
         content_type: import
         src: "{{ playbook_dir }}/images/{{ hostvars[item].proxmox_image_files[hostvars[item].proxmox_image] }}"
         timeout: 900
-      when: hostvars[item].spawn_on_proxmox | default(false) | bool
+      when: ( hostvars[item].spawn_on_proxmox | default(false) | bool ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'vm' )
       loop: "{{ ansible_play_hosts }}"
       run_once: true
       register: image_uploads
+
+    # The node downloads the template from the Proxmox appliance index itself and checks it against the index's
+    # checksum, like `pveam download`. Skipped when the template is already on the storage.
+    - name: Download each containers LXC template to its Proxmox nodes import storage (sequentially)
+      delegate_to: localhost
+      community.proxmox.proxmox_template:
+        api_host: "{{ hostvars[item].proxmox_host }}"
+        node: "{{ hostvars[item].proxmox_node }}"
+        storage: "{{ hostvars[item].proxmox_import_storage }}"
+        content_type: vztmpl
+        template: "{{ hostvars[item].proxmox_lxc_templates[hostvars[item].proxmox_image] }}"
+        timeout: 900
+      when: ( hostvars[item].spawn_on_proxmox | default(false) | bool ) and ( hostvars[item].spawn_on_proxmox_type | default('vm') == 'lxc' )
+      loop: "{{ ansible_play_hosts }}"
+      run_once: true
+      register: template_downloads
 
     # A host sharing a node and image with an earlier host finds it already there
     - name: Show which image each host uses and whether it was just uploaded
       debug:
         msg: "{{ proxmox_image_files[proxmox_image] }} {{ 'uploaded to' if ( image_uploads.results | selectattr('item', '==', inventory_hostname) | first ).changed else 'was already on' }} {{ proxmox_import_storage }} on {{ proxmox_node }}"
-      when: spawn_on_proxmox | default(false) | bool
+      when: ( spawn_on_proxmox | default(false) | bool ) and ( spawn_on_proxmox_type | default('vm') == 'vm' )
+
+    - name: Show which LXC template each container uses and whether it was just downloaded
+      debug:
+        msg: "{{ proxmox_lxc_templates[proxmox_image] }} {{ 'downloaded to' if ( template_downloads.results | selectattr('item', '==', inventory_hostname) | first ).changed else 'was already on' }} {{ proxmox_import_storage }} on {{ proxmox_node }}"
+      when: ( spawn_on_proxmox | default(false) | bool ) and ( spawn_on_proxmox_type | default('vm') == 'lxc' )

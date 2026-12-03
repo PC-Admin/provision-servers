@@ -1,0 +1,36 @@
+---
+
+# Proxmox rewrites a container's network config every time it starts, so a static IP set inside the
+# container (static_ip.yml) wouldn't last. It goes in the container's net0 instead, with the gateway it got over DHCP.
+- name: Collect the current config of the container (LXC)
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/lxc/{{ vmid }}/config"
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    validate_certs: no
+  register: lxc_config
+
+# Only ip= and gw= change, so net0 keeps its MAC address, bridge and firewall settings
+- name: Set static IP in the containers config (LXC)
+  delegate_to: localhost
+  uri:
+    url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/lxc/{{ vmid }}/config"
+    method: PUT
+    headers:
+      Authorization: "PVEAPIToken={{ proxmox_user }}!{{ proxmox_token_id }}={{ proxmox_token_secret }}"
+    body_format: form-urlencoded
+    body:
+      net0: "{{ lxc_config.json.data.net0 | regex_replace(',gw=[^,]*', '') | regex_replace('(^|,)ip=[^,]*', '\\1ip=' ~ static_ipv4_with_mask ~ ',gw=' ~ ansible_default_ipv4.gateway) }}"
+    validate_certs: no
+
+# Proxmox adds the static IP to the running container straight away, but it keeps its DHCP address and
+# DHCP client until it restarts. A container restarts in a few seconds.
+- name: Restart the container so it only has its static IP (LXC)
+  delegate_to: localhost
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_host }}"
+    vmid: "{{ vmid }}"
+    node: "{{ proxmox_node }}"
+    state: restarted
+    timeout: 120

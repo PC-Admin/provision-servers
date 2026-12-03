@@ -3,6 +3,8 @@
 
 Proxmox VMs are created from official cloud images, a disk with the OS already installed that cloud-init configures on first boot. Everything on the Proxmox side goes through the Proxmox API with your token, nothing connects to the Proxmox hosts over SSH.
 
+This is for hosts with `spawn_on_proxmox_type: vm`, the default. LXC containers (`spawn_on_proxmox_type: lxc`) are created from Proxmox's own LXC templates instead, see [proxmox_lxc_containers.md](proxmox_lxc_containers.md).
+
 Two images are supported, picked with `proxmox_image` in each host's inventory file:
 
 | `proxmox_image` | Image |
@@ -66,7 +68,7 @@ Upload each new image to your Proxmox nodes before spawn.yml uses it. spawn.yml 
 ansible-playbook -v -i inventories/demo/hosts upload-images.yml
 ```
 
-It uploads each host's image to that host's node, and skips images the node already has. At the end it prints each host's image, and whether it was just uploaded or was already there. Add `--limit` to only cover some hosts, e.g. the ones you're about to spawn. Hosts without `spawn_on_proxmox: true` are skipped.
+It uploads each host's image to that host's node, and skips images the node already has. At the end it prints each host's image, and whether it was just uploaded or was already there. Add `--limit` to only cover some hosts, e.g. the ones you're about to spawn. Hosts without `spawn_on_proxmox: true` are skipped. For LXC containers it has the node download their template instead, see [proxmox_lxc_containers.md](proxmox_lxc_containers.md#downloading-the-templates).
 
 - Your login needs `Datastore.AllocateTemplate` and `Datastore.Audit` on the import storage. `root@pam` already has them. Any other user needs an ACL on the storage. A PAM user logs in with its Linux password on the node at `proxmox_host`, so it needs a Linux account with a password there, and has to be added to Proxmox as well:
 ```

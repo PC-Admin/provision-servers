@@ -10,7 +10,17 @@
 
 # Set static IP on host if requested, skipped if the VM already has it (re-runs)
 - import_tasks: "{{ role_path }}/tasks/static_ip.yml"
-  when: ( set_static_ip | bool ) and ( server_ipv4 != static_ipv4_with_mask.split('/')[0] )
+  when:
+    - set_static_ip | bool
+    - server_ipv4 != static_ipv4_with_mask.split('/')[0]
+    - not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )
+
+# Set static IP on LXC containers if requested, in the container's config, skipped if it already has it (re-runs)
+- import_tasks: "{{ role_path }}/tasks/static_ip_lxc.yml"
+  when:
+    - set_static_ip | bool
+    - server_ipv4 != static_ipv4_with_mask.split('/')[0]
+    - ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
 
 # Establish a SSH connection to the server
 - import_tasks: "{{ role_path }}/tasks/ssh_connect.yml"
@@ -18,5 +28,6 @@
 # Perform initial server setup
 - import_tasks: "{{ role_path }}/tasks/setup_server.yml"
 
-# Configure swap file
+# Configure swap file, not in LXC containers: they can't enable swap themselves, spawn_proxmox_lxc.yml sets their swap instead
 - import_tasks: "{{ role_path }}/tasks/swap_file.yml"
+  when: not ( ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' ) )

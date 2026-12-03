@@ -89,7 +89,9 @@ proxmox_pool: "service"
 
 - spawn.yml creates each VM in `proxmox_pool`. The token can't create VMs outside the pool, so without it the create fails with a 403 error.
 
-- The token can't upload images, and spawn.yml doesn't try: it stops on any host whose image isn't on its node yet. Upload each new image first with upload-images.yml, which logs in with your own Proxmox username and password, see [proxmox_cloud_images.md](proxmox_cloud_images.md#uploading-the-images).
+- The token can't upload images or download LXC templates, and spawn.yml doesn't try: it stops on any host whose image or template isn't on its node yet. Upload each new image first with upload-images.yml, which logs in with your own Proxmox username and password, see [proxmox_cloud_images.md](proxmox_cloud_images.md#uploading-the-images).
+
+- The same privileges cover LXC containers (`spawn_on_proxmox_type: lxc`), nothing needs adding for them. The token can only create unprivileged containers, and can't set any container feature other than nesting. See [proxmox_lxc_containers.md](proxmox_lxc_containers.md#one-time-proxmox-setup).
 
 - To let the token manage an existing VM, add it to the pool:
 ```

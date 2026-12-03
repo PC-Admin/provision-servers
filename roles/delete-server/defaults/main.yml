@@ -1,0 +1,4 @@
+---
+
+# What spawn_on_proxmox created: vm (a QEMU VM) or lxc (an LXC container), see roles/spawn-server/defaults/main.yml
+spawn_on_proxmox_type: vm

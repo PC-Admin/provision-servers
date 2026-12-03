@@ -24,8 +24,12 @@
 # Ubuntu	22.04 (LTS) x64	ubuntu-22-04-x64
 
 # Proxmox Provisioning Modes (spawn_on_proxmox):
-# true  = Create a VM from proxmox_image (debian-13 or ubuntu-26.04), see docs/proxmox_cloud_images.md
+# true  = Create a VM or LXC container (spawn_on_proxmox_type) from proxmox_image (debian-13 or ubuntu-26.04)
 # false = Don't spawn on Proxmox
+
+# Proxmox Guest Types (spawn_on_proxmox_type):
+# vm  = A VM from a custom cloud image, see docs/proxmox_cloud_images.md [DEFAULT]
+# lxc = An LXC container from a Proxmox LXC template, see docs/proxmox_lxc_containers.md
 
 # Server Settings
 server_url: pg01.testing.org
@@ -40,6 +44,7 @@ nameserver_fallback: "1.0.0.1"
 
 # Proxmox Settings
 spawn_on_proxmox: true
+spawn_on_proxmox_type: vm
 proxmox_host: "10.1.1.50"
 proxmox_node: "proxmox-host"
 proxmox_image: "debian-13"

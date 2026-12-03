@@ -8,6 +8,20 @@
       - spawn_on_digitalocean | type_debug == 'bool'
     fail_msg: "spawn_on_proxmox and spawn_on_digitalocean must be true or false, see the upgrade notes in CHANGELOG.md"
 
+- name: Check spawn_on_proxmox_type is vm or lxc
+  assert:
+    that:
+      - spawn_on_proxmox_type in ['vm', 'lxc']
+    fail_msg: "spawn_on_proxmox_type must be vm or lxc"
+
+# A container's extra disks would be mount points, which add_proxmox_disks.yml doesn't create
+- name: Check LXC containers don't set proxmox_extra_disks
+  assert:
+    that:
+      - proxmox_extra_disks is not defined
+    fail_msg: "proxmox_extra_disks only works with spawn_on_proxmox_type: vm, remove it from this host"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+
 # Fail before creating the server, instead of when its DNS records are created
 - name: Check there's a Cloudflare API token for the host's zone
   assert:
@@ -17,7 +31,7 @@
     fail_msg: "cloudflare_api_tokens in group_vars/all has no token for the zone '{{ cloudflare_zone_name }}', see docs/cloudflare_dns.md"
   when: cloudflare_dns | bool
 
-# Check the custom cloud images are on Proxmox, before creating anything
+# Check the custom cloud images and LXC templates are on Proxmox, before creating anything
 - import_tasks: "{{ role_path }}/tasks/check_proxmox_images.yml"
   when: spawn_on_proxmox | bool
 
@@ -25,13 +39,18 @@
 - import_tasks: "{{ role_path }}/tasks/spawn_do_droplet.yml"
   when: spawn_on_digitalocean | bool
 
-# Spawn a Server
+# Spawn a Server (VMs). Its run_once tasks check the type of each host themselves, as a run_once
+# task's condition is only checked on the first host, which may be a container
 - import_tasks: "{{ role_path }}/tasks/spawn_proxmox_vms.yml"
   when: spawn_on_proxmox | bool
 
+# Spawn a Server (LXC containers)
+- import_tasks: "{{ role_path }}/tasks/spawn_proxmox_lxc.yml"
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'lxc' )
+
 # Add Proxmox Disks
 - import_tasks: "{{ role_path }}/tasks/add_proxmox_disks.yml"
-  when: spawn_on_proxmox | bool
+  when: ( spawn_on_proxmox | bool ) and ( spawn_on_proxmox_type == 'vm' )
   tags: disks
 
 # Save server IPs
